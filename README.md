@@ -73,6 +73,7 @@ For a fixed-layout document, add a top-level `pagination` object to `expected.js
 To check a chart, illustration or other fixed region, add a top-level `visual` object with its physical page, rectangle and reference PNG path. A visual mismatch writes `printwitness-visual-diff.png` and embeds it in the HTML report. See the [visual region reference](docs/matching.md#visual-region-expectation).
 
 It writes `printwitness-report.json` and the standalone `printwitness-report.html` to a new output directory and never overwrites existing reports. `--json` prints only the JSON report to stdout; the summary and diagnostics go to stderr. Exit codes:
+
 - `0`: all applicable expectations were confirmed.
 - `1`: confirmed violation (mismatch); it takes priority over incomplete findings in the same report.
 - `2`: manual review needed or the check is incomplete (manual or unverifiable). This is not a pass.
@@ -89,6 +90,7 @@ npm run validate
 ```
 
 Open `artifacts/validation/broken.html` or `fixed.html` directly in a browser. The reports embed all page previews and work offline.
+
 - The broken export has six confirmed mismatches: a missing row, one missing repetition, a hidden section with three expectations, and an altered link destination.
 - The fixed export finds all 109 expectations against the **same manifest**.
 

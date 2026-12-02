@@ -15,6 +15,7 @@ The installer and portable archive contain the same prepared application. No acc
 ## Permissions and local state
 
 Installation files can be read-only. Chromium uses a disposable system temporary profile. Startup state, the remembered port and startup diagnostics are stored separately:
+
 - macOS: `~/Library/Application Support/PrintWitness/`
 - Windows: `%LOCALAPPDATA%\PrintWitness\`
 - Linux: `$XDG_STATE_HOME/PrintWitness/`, or `~/.local/state/PrintWitness/`

@@ -13,6 +13,7 @@ On Linux, use `npm run browsers -- --with-deps` to install required browser syst
 ## Checks
 
 `npm run check` runs these commands in order:
+
 1. `npm run lint`: Biome formatting, recommended lint rules and import organization; warnings fail.
 2. `npm run build`: strict TypeScript checking and a production Vite build.
 3. `npm test`: deterministic core and localization regressions.
@@ -24,6 +25,7 @@ To run browser UI checks independently, first run `npm run build` and `npm run v
 ## Multipage acceptance fixture
 
 The original [HTML fixture](../fixtures/validation.html) has 96 table records and 109 expectations. Capture waits for `PRINTWITNESS_READY`. One frozen manifest is used for both variants:
+
 - **Broken:** a missing `PW-042` row, one missing approval repetition, a hidden acceptance section with three expectations, and a changed guide destination. Exactly six findings must be mismatches. A duplicate phrase in the unselected appendix must not hide the loss.
 - **Fixed:** every expectation must be found in the text layer. All pages must render. The fixture must remain byte-for-byte unchanged.
 
@@ -42,6 +44,7 @@ UI checks exercise capture, broken and fixed printing, existing PDF upload, evid
 ## Artifacts
 
 Generated files stay in the ignored `artifacts/` directory:
+
 - `validation/`: frozen manifest, broken/fixed PDFs, JSON and standalone HTML reports.
 - `regressions/` and `network/`: disposable integration sources.
 - `ui/`: downloaded reports and browser screenshots, including locale-specific layouts in `ui/locales/`.

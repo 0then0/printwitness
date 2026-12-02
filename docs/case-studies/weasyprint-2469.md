@@ -17,6 +17,7 @@ The live issue was closed, with six comments and a last update of March 16, 2026
 `issue-evidence.json` records the retrieval time, comment URLs and body hashes.
 
 The pinned revisions are:
+
 - Parent: `8ace950151b4fdf380721e06f3ff65af9a464158`.
 - Fix: `8415e28a6269144cbc28e20c4b22d2d85e3b6d0e`.
 
@@ -48,6 +49,7 @@ print-only hiding, clipping, transparency or manual PDF edits.
 
 PrintWitness captures `#required`, with no exclusions and DOM readiness, **before
 any PDF generation or analysis**. Three active text expectations are frozen:
+
 - `PW2469 Required content`
 - `PW2469-B before forced break`
 - `PW2469-C after forced break`
@@ -67,6 +69,7 @@ examining results.
 
 Poppler 22.12.0 extraction, Poppler page renders at 90 DPI and WeasyPrint's layout
 regression agree:
+
 - Unchanged upstream, parent: three pages, extracted text `[]`, `[B]`, `[]`.
   All pages were inspected. The first page contains the pusher and outlines;
   page 2 visibly contains `B`; page 3 has outlines but no `C`.
@@ -110,6 +113,7 @@ checked separately in the page renders; `found` alone would not establish it.
 Six explicitly synthetic extraction-index probes isolate the current uncertainty
 policy using this same manifest. They do not alter a renderer PDF and are not
 evidence of the upstream defect:
+
 - With established boundaries and no textless pages, absent continuation gives
   `mismatch`; the two surviving expectations give `found`.
 - A textless page **outside** the established section changes the missing

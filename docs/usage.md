@@ -17,6 +17,7 @@ Text blocks become individual expectations. Table rows retain their ordered cell
 ## Wait for dynamic content
 
 Choose one readiness mode:
+
 - **DOM and fonts:** wait for DOM content and loaded fonts. This does not establish that asynchronous data is complete.
 - **CSS selector:** wait for a matching element to be attached. Choose a selector that appears only after all required data has arrived.
 - **Global signal:** wait for a named window property to equal `true`, for example `window.PRINTWITNESS_READY = true`.
@@ -38,6 +39,7 @@ Download the manifest to reuse it independently of the source. Importing a manif
 Select a check to see its expected text, explanation, URL details and available evidence. Evidence highlights extraction-item coordinates, which can cover more than the precise matching characters. Navigate pages independently of the selection. Use the status filter and search to inspect losses or uncertain results.
 
 The four result states are:
+
 - **Found (`found`).** An independent content occurrence exists in established section context, a link annotation identifies the expected destination, or a pagination expectation is confirmed.
 - **Mismatch.** Required content is absent in established context, a uniquely associated link destination differs, the physical page count differs, or a uniquely located heading is on a different page.
 - **Manual review.** The available evidence cannot settle a check. For example, heading text repeats or a page has no usable extracted text.
