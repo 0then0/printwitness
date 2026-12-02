@@ -4,6 +4,8 @@
 
 # PrintWitness
 
+**English** · [Русский](README.ru.md)
+
 [![CI](https://img.shields.io/github/actions/workflow/status/0then0/PrintWitness/ci.yml?branch=main&label=CI)](https://github.com/0then0/PrintWitness/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-54534f)](LICENSE)
 

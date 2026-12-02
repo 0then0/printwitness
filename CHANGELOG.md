@@ -4,9 +4,12 @@ Notable user-facing changes are recorded here. Release dates use UTC. Published 
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-02
+
 ### Added
 
 - The CLI can compare one PDF region with a local reference PNG alongside text and pagination checks. A mismatch records the physical page, region and differing pixel count and writes a PNG mask embedded in the standalone HTML report. See the [visual region reference](docs/matching.md#visual-region-expectation).
+- A [Russian README](README.ru.md) covers installation, desktop use and CLI checks.
 
 ## [0.4.0] - 2026-11-21
 
@@ -74,7 +77,8 @@ Notable user-facing changes are recorded here. Release dates use UTC. Published 
 - Seven interface languages and system, light and dark themes.
 - Standalone macOS arm64/x64, Windows x64 and Ubuntu 24.04 x64 packages with bundled Node.js and Chromium, native launchers and installer smoke tests.
 
-[Unreleased]: https://github.com/0then0/PrintWitness/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/0then0/PrintWitness/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/0then0/PrintWitness/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/0then0/PrintWitness/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/0then0/PrintWitness/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/0then0/PrintWitness/compare/v0.1.2...v0.2.0
