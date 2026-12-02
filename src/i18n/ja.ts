@@ -69,6 +69,8 @@ export const messages: Messages = {
   kindLink: 'リンク',
   kindPageCount: 'ページ数',
   kindHeadingPage: '見出しのページ',
+  kindVisualRegion: 'PDFの領域',
+  visual: '外観チェック',
   pagination: 'ページ構成',
   expectedPageCount: '期待するページ数：{count}',
   actualPageCount: '実際のページ数：{count}',
@@ -163,6 +165,7 @@ export const messages: Messages = {
   reasonInternalFound: '内部リンクは期待する見出しを指しています。',
   reasonInternalWrongHeading: '内部リンクは同じページの別の見出しを指しています。',
   reasonPaginationUnavailable: 'ページ構成を確認するためにPDFを開けませんでした。',
+  reasonVisualCliOnly: 'このPDF領域を検証するには、CLIのcheckコマンドを使用してください。',
   reasonPageCountFound: 'PDFのページ数は期待どおりです。',
   reasonPageCountMismatch: 'PDFのページ数が期待値と異なります。',
   reasonHeadingRepeated: 'PDFのテキスト層に同じ見出しが複数あります。',
@@ -186,6 +189,8 @@ export const messages: Messages = {
   errorManifest: 'マニフェストが無効です。printwitness/1形式、有効な期待項目、一意のIDが必要です。',
   errorPagination:
     'マニフェストが無効です。ページ数または矛盾のない見出しのページを正の整数で指定してください。',
+  errorVisual:
+    'マニフェストが無効です。1から始まるページ番号、有効な領域、参照PNGの相対パスを指定してください。',
   errorOptions: 'ソースの設定が無効です。タイムアウトは100〜60000 msにしてください。',
   errorLocalOnly: 'ローカルHTMLファイルとループバックHTTP(S) URLのみ対応しています。',
   errorHtmlFile: '.htmlまたは.htmファイルを選んでください。',

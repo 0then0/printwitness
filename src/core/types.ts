@@ -42,6 +42,11 @@ export interface Pagination {
   pageCount?: number;
   headings?: { text: string; page: number }[];
 }
+export interface VisualExpectation {
+  page: number;
+  region: Box;
+  reference: string;
+}
 export interface Manifest {
   schema: 'printwitness/1';
   createdAt: string;
@@ -49,6 +54,7 @@ export interface Manifest {
   exclusions: string[];
   headingTexts?: string[];
   pagination?: Pagination;
+  visual?: VisualExpectation;
   sections: Section[];
 }
 export interface Box {
@@ -117,7 +123,17 @@ export type PaginationFinding = FindingBase &
     | { kind: 'page-count'; expectedPageCount: number; actualPageCount: number | null }
     | { kind: 'heading-page'; expectedPage: number; actualPages: number[] }
   );
-export type Finding = (FindingBase & { kind: Expectation['kind'] }) | PaginationFinding;
+export interface VisualFinding extends FindingBase {
+  kind: 'visual-region';
+  page: number;
+  region: Box;
+  differingPixels: number | null;
+  diffFile?: string;
+}
+export type Finding =
+  | (FindingBase & { kind: Expectation['kind'] })
+  | PaginationFinding
+  | VisualFinding;
 export interface Report {
   schema: 'printwitness-report/1';
   createdAt: string;

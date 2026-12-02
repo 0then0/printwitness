@@ -59,6 +59,30 @@ The count comes from PDF.js `numPages` as soon as the PDF opens. Pages with miss
 
 Use the same [`check` command](usage.md#check-a-finished-pdf-from-the-command-line) with the edited manifest. Pagination checks use the existing status priority and exit codes.
 
+## Visual region expectation
+
+Add one optional top-level `visual` object to a `printwitness/1` manifest. Keep any text and pagination expectations you want to check in the same CLI run. Use `"sections": []` if the manifest has no text, row or link expectations.
+
+```json
+{
+  "visual": {
+    "page": 2,
+    "region": { "x": 72.25, "y": 144.5, "width": 288, "height": 180 },
+    "reference": "references/approval-chart.png"
+  }
+}
+```
+
+`page` is the one-based physical page number. Coordinates are in the PDF.js viewport returned by `getViewport({ scale: 1 })`, which accounts for the page's crop box, rotation and user unit. The origin is at the top left. `x` and `y` must be finite and nonnegative. `width` and `height` must be finite and positive. The entire rectangle must fit in the viewport before rounding. `reference` is a local file path relative to the directory of `--manifest`. Use a relative path such as `references/approval-chart.png`.
+
+Use the same installed PDF.js and Node canvas versions and rendering environment as `check` when preparing the reference from a verified PDF.
+
+1. Render the selected page at viewport scale `1` with PDF.js's default display intent, a white (`#ffffff`) background and a canvas of `ceil(viewport.width) × ceil(viewport.height)` pixels. Use one canvas pixel per viewport unit.
+2. Crop from `floor(x)` and `floor(y)` up to the exclusive edges `ceil(x + width)` and `ceil(y + height)`. The example above needs a `289 × 181` PNG.
+3. Save the crop as a static PNG at its original pixel size. `check` uses the same rendering and rounding and compares all four decoded 8-bit RGBA channels. Any differing channel counts as one differing pixel. A change outside the rounded crop has no effect unless it changes pixels inside it.
+
+The reference PNG may be up to 10 MiB. The page raster and region can be at most 4,096 pixels on either axis. The page raster may contain up to 8,000,000 pixels and the rounded region up to 2,000,000 pixels. In a visual check, each PDF.js page render has a 30-second deadline. File, structural or PNG dimension errors in the reference are configuration errors. A missing page, a region that falls outside the viewport, an oversized page raster or a failed render is unverifiable. The existing overall status priority applies. Desktop checks mark a visual expectation as unverifiable.
+
 ## Section context
 
 `anchor`, `before` and `after` record the selected section's heading and neighboring headings. `endContext` records the first following DOM text block, including unselected content before the next heading. `null` means no following DOM content existed at capture. `startContext` records the last preceding DOM text block, or `null` at the document start. `anchorInside` records whether the heading belongs to the selected element. When its heading disappears, a section also needs its preceding DOM boundary; text before the original element cannot replace a lost record.
@@ -100,6 +124,8 @@ The destination must lie within 4 viewport points of the first extracted line's 
 Internal link findings include the label, expected heading, reason and any observed destination in `actualDestination`. The page is one-based and `y` is measured down from the top of the destination page's viewport. The report can retain the raw destination name and fit type even when the location is unresolved. The interface and offline HTML display the observed page and position when available.
 
 The report's `pdf.pageCount` is present when the PDF opens. `pdf.pages` describes the pages that were indexed. A `page-count` finding has `expectedPageCount` and `actualPageCount`, which is `null` when the count is unknown. A `heading-page` finding has the heading text in `expected`, a one-based `expectedPage` and a sorted `actualPages` list of distinct pages detected in the text layer. The list can include candidate pages on a manual result, or be empty when no match could be located. Both findings show the status and reason in JSON and the standalone HTML.
+
+A `visual-region` finding includes the one-based `page`, manifest `region` and `differingPixels`. The count is zero for a match and `null` for an unverifiable result. A mismatch includes `diffFile`, the PNG filename relative to the report directory. The mask is the size of the rounded region and marks differing pixels in red and matching pixels in white. The standalone HTML embeds that mask and can highlight the region on the page preview.
 
 The core has no filesystem, browser, React or PDF.js dependency. It operates on a typed extraction index, so extraction confidence remains separate from presentation.
 

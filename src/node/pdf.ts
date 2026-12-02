@@ -1,9 +1,13 @@
 import {
   getDocument,
   isValidExplicitDest,
+  type PageViewport,
   type PDFDocumentProxy,
+  type PDFPageProxy,
 } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import type { Box, PdfDestination, PdfIndex } from '../core/types.ts';
+import type { Box, PdfDestination, PdfIndex, VisualExpectation } from '../core/types.ts';
+import { maxVisualDimension, rasterBounds } from '../core/visual.ts';
+import { maxVisualPagePixels, maxVisualRenderMs } from './limits.ts';
 import { pdfResources } from './pdf-resources.ts';
 
 async function resolveDestination(
@@ -39,19 +43,105 @@ async function resolveDestination(
   return observed;
 }
 
+// Reuse the canvas factory bundled with PDF.js for previews and visual checks.
+interface PdfCanvas {
+  canvas: HTMLCanvasElement & { toBuffer(type: 'image/png'): Buffer };
+  context: CanvasRenderingContext2D;
+}
+const resourceError = (failures: Set<string>) =>
+  `PDF runtime resource unavailable: ${[...failures].join(', ')}. Processing is incomplete.`;
+
+async function renderPage<T>(
+  doc: PDFDocumentProxy,
+  page: PDFPageProxy,
+  viewport: PageViewport,
+  read: (canvas: PdfCanvas) => T,
+  { background, bounded }: { background?: string; bounded: boolean },
+): Promise<T> {
+  const factory = doc.canvasFactory as {
+    create(width: number, height: number): PdfCanvas;
+    destroy(canvas: PdfCanvas): void;
+  };
+  const canvas = factory.create(Math.ceil(viewport.width), Math.ceil(viewport.height));
+  try {
+    const task = page.render({
+      canvas: canvas.canvas,
+      canvasContext: canvas.context,
+      viewport,
+      background,
+    });
+    let timedOut = false;
+    const deadline = bounded
+      ? setTimeout(() => {
+          timedOut = true;
+          task.cancel();
+        }, maxVisualRenderMs)
+      : undefined;
+    try {
+      await task.promise;
+    } catch (error) {
+      if (timedOut)
+        throw new Error(`PDF.js rendering exceeded ${maxVisualRenderMs / 1000} seconds`);
+      throw error;
+    } finally {
+      clearTimeout(deadline);
+    }
+    return read(canvas);
+  } finally {
+    factory.destroy(canvas);
+  }
+}
+
+export type VisualRender = { pixels: ImageData } | { error: string };
+
+async function renderVisualRegion(
+  doc: PDFDocumentProxy,
+  page: PDFPageProxy,
+  viewport: PageViewport,
+  region: Box,
+): Promise<VisualRender> {
+  const width = Math.ceil(viewport.width);
+  const height = Math.ceil(viewport.height);
+  if (
+    !(width > 0 && height > 0) ||
+    width > maxVisualDimension ||
+    height > maxVisualDimension ||
+    width * height > maxVisualPagePixels
+  )
+    return { error: 'The PDF page raster is outside the visual rendering limits.' };
+  if (region.x + region.width > viewport.width || region.y + region.height > viewport.height)
+    return { error: 'The visual region extends outside the PDF page viewport.' };
+  const crop = rasterBounds(region);
+  try {
+    const pixels = await renderPage(
+      doc,
+      page,
+      viewport,
+      ({ context }) => context.getImageData(crop.x, crop.y, crop.width, crop.height),
+      { background: '#ffffff', bounded: true },
+    );
+    return { pixels };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return { error: `Could not render the visual region (${message}).` };
+  }
+}
+
 export interface PdfAnalysis {
   index: PdfIndex;
   images: string[];
+  visual?: VisualRender;
 }
 export async function analyzePdf(
   bytes: Uint8Array,
-  { resourceRoot }: { resourceRoot?: URL } = {},
+  { resourceRoot, visual }: { resourceRoot?: URL; visual?: VisualExpectation } = {},
 ): Promise<PdfAnalysis> {
   const index: PdfIndex = { pages: [], tokens: [], links: [], warnings: [] };
   const linkAnnotationPages: number[] = [];
   index.linkAnnotationPages = linkAnnotationPages;
   const namedDestinations = new Map<string, PdfDestination>();
   const images: string[] = [];
+  let visualRender: VisualRender | undefined;
   let doc: PDFDocumentProxy | undefined;
   const resources = pdfResources(resourceRoot);
   const task = getDocument({
@@ -139,36 +229,31 @@ export async function analyzePdf(
         });
       }
       if (linkRectanglesComplete) linkAnnotationPages.push(n);
+      if (visual?.page === n) {
+        visualRender = await renderVisualRegion(doc, page, viewport, visual.region);
+        // A resource failure can leave PDF.js with fallback glyphs or missing image data.
+        if ('pixels' in visualRender && resources.failures.size)
+          visualRender = { error: resourceError(resources.failures) };
+      }
       try {
-        const scale = Math.min(1.25, Math.sqrt(2_000_000 / (viewport.width * viewport.height)));
-        const renderViewport = page.getViewport({ scale });
-        // PDF.js uses its own bundled Node canvas factory; no additional canvas dependency.
-        const factory = doc.canvasFactory as {
-          create(
-            w: number,
-            h: number,
-          ): {
-            canvas: HTMLCanvasElement & { toBuffer(type: string): Buffer };
-            context: CanvasRenderingContext2D;
-          };
-          destroy(c: unknown): void;
-        };
-        const canvas = factory.create(
-          Math.ceil(renderViewport.width),
-          Math.ceil(renderViewport.height),
+        const areaScale = Math.sqrt(2_000_000 / (viewport.width * viewport.height));
+        const scale = visual
+          ? Math.min(
+              1.25,
+              areaScale,
+              maxVisualDimension / Math.max(viewport.width, viewport.height),
+            )
+          : Math.min(1.25, areaScale);
+        images.push(
+          await renderPage(
+            doc,
+            page,
+            page.getViewport({ scale }),
+            ({ canvas }) =>
+              `data:image/png;base64,${canvas.toBuffer('image/png').toString('base64')}`,
+            { bounded: !!visual },
+          ),
         );
-        try {
-          await page.render({
-            canvas: canvas.canvas,
-            canvasContext: canvas.context,
-            viewport: renderViewport,
-          }).promise;
-          images.push(
-            `data:image/png;base64,${canvas.canvas.toBuffer('image/png').toString('base64')}`,
-          );
-        } finally {
-          factory.destroy(canvas);
-        }
       } catch {
         images.push('');
         index.warnings.push(`Page ${n}: preview could not be rendered.`);
@@ -183,7 +268,13 @@ export async function analyzePdf(
   } finally {
     await task.destroy();
   }
-  if (resources.failures.size)
-    index.error = `PDF runtime resource unavailable: ${[...resources.failures].join(', ')}. Processing is incomplete.`;
-  return { index, images };
+  if (resources.failures.size) index.error = resourceError(resources.failures);
+  if (visual && !visualRender)
+    visualRender = {
+      error:
+        index.pageCount !== undefined && visual.page > index.pageCount
+          ? 'The selected physical page is missing from the PDF.'
+          : (index.error ?? 'The PDF page could not be opened for visual rendering.'),
+    };
+  return { index, images, visual: visualRender };
 }

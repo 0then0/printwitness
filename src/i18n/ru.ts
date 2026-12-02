@@ -70,6 +70,8 @@ export const messages: Messages = {
   kindLink: 'Ссылка',
   kindPageCount: 'Число страниц',
   kindHeadingPage: 'Страница заголовка',
+  kindVisualRegion: 'Область PDF',
+  visual: 'Визуальная проверка',
   pagination: 'Разбивка на страницы',
   expectedPageCount: 'Ожидаемое число страниц: {count}',
   actualPageCount: 'Фактическое число страниц: {count}',
@@ -170,6 +172,7 @@ export const messages: Messages = {
   reasonInternalFound: 'Назначение внутренней ссылки соответствует ожидаемому заголовку.',
   reasonInternalWrongHeading: 'Ссылка ведёт к другому заголовку на той же странице.',
   reasonPaginationUnavailable: 'Не удалось открыть PDF для проверки разбивки на страницы.',
+  reasonVisualCliOnly: 'Проверьте эту область PDF командой check в CLI.',
   reasonPageCountFound: 'Число страниц PDF соответствует ожиданию.',
   reasonPageCountMismatch: 'Число страниц PDF отличается от ожидаемого.',
   reasonHeadingRepeated: 'Заголовок встречается несколько раз в текстовом слое PDF.',
@@ -195,6 +198,8 @@ export const messages: Messages = {
     'Некорректный manifest. Требуются printwitness/1, корректные ожидания и уникальные ID.',
   errorPagination:
     'Некорректный manifest. Укажите число страниц или непротиворечивые номера страниц заголовков. Используйте целые положительные числа.',
+  errorVisual:
+    'Некорректный манифест. Укажите номер страницы от 1, допустимую область и относительный путь к эталонному PNG.',
   errorOptions: 'Некорректные параметры источника. Timeout должен быть от 100 до 60000 мс.',
   errorLocalOnly: 'Поддерживаются только локальные HTML-файлы и loopback HTTP(S) URL.',
   errorHtmlFile: 'Выберите файл .html или .htm.',

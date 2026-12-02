@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import { compare } from '../src/core/compare.ts';
+import { parseManifest } from '../src/core/manifest.ts';
 import type { Report } from '../src/core/types.ts';
 import type { MessageKey } from '../src/i18n/en.ts';
 import {
@@ -8,7 +10,9 @@ import {
   defaultLocale,
   diagnostic,
   diagnosticKeys,
+  findingSection,
   isLocale,
+  kindLabel,
   locales,
   statusLabel,
   translator,
@@ -142,4 +146,47 @@ test('standalone HTML translates labels and diagnostics, retains document text a
   }
   assert.equal(JSON.stringify(report), before);
   assert(reportHtml(report, []).includes('<html lang="en">'));
+});
+
+test('workspace reports explain in every locale how to run a CLI-only visual check', () => {
+  const manifest = parseManifest({
+    schema: 'printwitness/1',
+    createdAt: '',
+    source: { name: 'test.html', sha256: 'abc', readiness: 'dom' },
+    sections: [],
+    exclusions: [],
+    visual: { page: 1, region: { x: 0, y: 0, width: 10, height: 10 }, reference: 'chart.png' },
+  });
+  const report = compare(
+    manifest,
+    {
+      pageCount: 1,
+      pages: [{ number: 1, width: 100, height: 100, text: '' }],
+      tokens: [],
+      links: [],
+      warnings: [],
+    },
+    { name: 'original.pdf', sha256: 'def' },
+  );
+  const [finding] = report.findings;
+  assert.equal(report.status, 'unverifiable');
+  assert.equal(finding.kind, 'visual-region');
+  assert.equal(finding.reason, 'Use the CLI check command to verify this visual region.');
+  for (const locale of locales) {
+    const t = translator(locale);
+    assert.equal(diagnostic(locale, finding.reason), t('reasonVisualCliOnly'));
+    assert.equal(findingSection(locale, finding), t('visual'));
+    assert.equal(kindLabel(locale, finding.kind), t('kindVisualRegion'));
+    const html = reportHtml(report, [], locale);
+    assert(html.includes(t('reasonVisualCliOnly')));
+    assert(html.includes(t('kindVisualRegion')));
+    assert.throws(
+      () => parseManifest({ ...manifest, visual: { ...manifest.visual, page: 0 } }),
+      (error) => {
+        assert(error instanceof Error);
+        assert.equal(diagnostic(locale, error.message), t('errorVisual'));
+        return true;
+      },
+    );
+  }
 });

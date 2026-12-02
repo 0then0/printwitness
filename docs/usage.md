@@ -67,6 +67,8 @@ Run the entry point by its path. Relative `--manifest`, `--pdf` and `--output` v
 
 To verify fixed pagination, add `pagination.pageCount`, `pagination.headings`, or both to `expected.json` before running `check`. For a manifest that only checks pagination, use `"sections": []`. See the [field definitions and example](matching.md#pagination-expectations).
 
+To verify a selected region, add `visual` with the physical page, region coordinates and a local PNG path relative to the manifest. Prepare the PNG from a verified PDF using the [fixed rendering and cropping settings](matching.md#visual-region-expectation).
+
 ```sh
 node /path/to/PrintWitness/src/node/cli.ts check \
   --manifest expected.json \
@@ -78,18 +80,20 @@ The command prints a short result and the non-passing findings, then exits with 
 
 ### Output files
 
-`--output` is created when missing and receives two files from the same run:
+`--output` is created when missing and receives the files from the same run.
+
 - `printwitness-report.json`: the report exported by the interface, including the manifest, PDF hash, findings and evidence coordinates.
 - `printwitness-report.html`: the standalone report with embedded page previews, as exported by the interface.
+- `printwitness-visual-diff.png` accompanies a visual mismatch. The HTML embeds the mask so it can be opened on its own.
 
-Existing results are never replaced. If either file already exists the command stops with exit code 3 before reading the PDF, so use a new directory for each run. An existing directory with unrelated files is accepted. Files are staged under temporary names and published only when both are complete. After a write failure or interruption neither report name exists, no staging file remains, and no success is reported. The manifest and PDF are only read.
+Existing results are never replaced. If a report name already exists, including the PNG mask name when `visual` is configured, the command stops with exit code 3 before reading the PDF. An existing directory with unrelated files is accepted. Files are staged under temporary names and published after all outputs are prepared. On file systems without hard links, publishing uses exclusive copies. Consumers can read the complete set of output files after the command returns a check result. A write failure removes this run's staged and published files. The manifest, PDF and reference PNG are read-only inputs.
 
 ### Exit codes
 
 - `0`: every applicable check is **found**. Excluded expectations are listed but do not count.
 - `1`: confirmed violation. At least one finding is a **mismatch**.
 - `2`: manual review or an incomplete check. No finding is a mismatch, but at least one is **manual** or **unverifiable**, including a manifest whose only expectations are excluded.
-- `3`: invalid arguments, a missing or unreadable input, an invalid manifest, an oversized file, an existing report, a failed write or an unexpected failure. The `error[code]` on stderr names the cause: `usage`, `input-not-found`, `input-not-file`, `input-unreadable`, `input-too-large`, `manifest-invalid`, `dependency-unavailable`, `output-exists`, `output-failed` or `internal-error`.
+- `3` covers invalid arguments, a missing or unreadable input, an invalid manifest or PNG reference, an oversized file, an existing report, a failed write or an unexpected failure. The `error[code]` on stderr identifies the cause (`usage`, `input-not-found`, `input-not-file`, `input-unreadable`, `input-too-large`, `manifest-invalid`, `reference-invalid`, `dependency-unavailable`, `output-exists`, `output-failed` or `internal-error`).
 - `128` plus the signal number (130 for SIGINT, 143 for SIGTERM): interrupted before any report was saved.
 
 The exit code follows the overall status of the report, which keeps the interface's priority: mismatch, then unverifiable, then manual review, then found. When a report contains a mismatch together with manual or unverifiable findings, the exit code is `1`; the JSON report and the HTML report still list every finding with its own status.
@@ -98,11 +102,13 @@ The exit code follows the overall status of the report, which keeps the interfac
 
 When `check` exits with `2`, open the HTML report, read each reason and inspect the pages. A PDF that fails to open is **unverifiable**. Text-layer content checks can also be **unverifiable** when the text layer, supported extraction or a PDF.js runtime resource is unavailable. Heading-page checks need **manual** review when incomplete extraction prevents a confident match. A known page count is still checked and a count mismatch takes priority over an incomplete finding.
 
+The visual finding is **unverifiable** if the selected page or region cannot be rendered and compared. A missing, unreadable, malformed or incorrectly sized reference PNG is a configuration error with exit code `3`.
+
 ### Limits
 
-Success confirms the manifest's content and pagination expectations against PDF data. Visibility, clipping, page appearance and print quality require visual inspection. See the [matching reference](matching.md).
+Success confirms the configured expectations. A visual match covers the selected region under fixed renderer settings. Other areas and print quality require visual inspection. See the [matching reference](matching.md).
 
-The PDF limit is 25 MiB. Page extraction and previews cover up to 100 pages. The page count can still be checked as long as PDF.js opens the document. A manifest may be up to 40 MiB and have up to 100 sections and 10,000 expectations, including pagination. Size and file type are checked before a file is read into memory.
+The PDF limit is 25 MiB. Page extraction and previews cover up to 100 pages. The page count can still be checked as long as PDF.js opens the document. A manifest may be up to 40 MiB and have up to 100 sections and 10,000 expectations, including pagination and the visual region. Size and file type are checked before a file is read into memory.
 
 ### Manifest ownership
 

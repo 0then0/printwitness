@@ -68,6 +68,8 @@ export const en = {
   kindLink: 'Link',
   kindPageCount: 'Page count',
   kindHeadingPage: 'Heading page',
+  kindVisualRegion: 'Visual region',
+  visual: 'Visual',
   pagination: 'Pagination',
   expectedPageCount: 'Expected page count: {count}',
   actualPageCount: 'Actual page count: {count}',
@@ -167,6 +169,7 @@ export const en = {
   reasonInternalFound: 'The internal link destination aligns with the expected heading.',
   reasonInternalWrongHeading: 'The internal link points to a different heading on the same page.',
   reasonPaginationUnavailable: 'The PDF could not be opened to check pagination.',
+  reasonVisualCliOnly: 'Use the CLI check command to verify this visual region.',
   reasonPageCountFound: 'The PDF has the expected number of pages.',
   reasonPageCountMismatch: 'The PDF page count differs from the expectation.',
   reasonHeadingRepeated: 'The heading has multiple matches in the PDF text layer.',
@@ -189,6 +192,8 @@ export const en = {
   errorManifest: 'Invalid manifest. Expected printwitness/1, valid expectations and unique IDs.',
   errorPagination:
     'Invalid manifest: pagination needs a page count or non-conflicting heading expectations with positive integer page numbers.',
+  errorVisual:
+    'Invalid manifest. The visual check needs a one-based page number, a valid bounded region and a relative PNG reference path.',
   errorOptions: 'Invalid source options. Timeout must be 100–60000 ms.',
   errorLocalOnly: 'Only local HTML files and loopback HTTP(S) URLs are supported.',
   errorHtmlFile: 'Choose an .html or .htm file.',

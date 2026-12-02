@@ -20,13 +20,15 @@ function pdf(objects: string[]) {
 }
 const stream = (text: string) =>
   `<< /Length ${Buffer.byteLength(text)} >>\nstream\n${text}\nendstream`;
+const plainText =
+  'BT /F1 16 Tf 30 250 Td (Required) Tj 0 -40 Td (Plain control) Tj /F1 16 Tf 0 -40 Td (End) Tj ET';
 for (const name of ['predefined-cmap', 'plain', 'textless']) {
   const content =
     name === 'textless'
       ? '0.5 g 30 30 100 100 re f'
       : name === 'predefined-cmap'
         ? 'BT /F2 16 Tf 30 250 Td <65E5672C8A9E> Tj ET'
-        : `BT /F1 16 Tf 30 250 Td (Required) Tj 0 -40 Td (Plain control) Tj /F1 16 Tf 0 -40 Td (End) Tj ET`;
+        : plainText;
   await writeFile(
     new URL(`${name}.pdf`, output),
     pdf([
@@ -41,6 +43,16 @@ for (const name of ['predefined-cmap', 'plain', 'textless']) {
     ]),
   );
 }
+await writeFile(
+  new URL('visual-region.pdf', output),
+  pdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
+    stream(`${plainText}\n0 g 44 192 10 12 re f\n0 g 100 180 10 10 re f`),
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ]),
+);
 await writeFile(
   new URL('corrupt.pdf', output),
   '%PDF-1.7\nDeliberately truncated synthetic PDF.\n',

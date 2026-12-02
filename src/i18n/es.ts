@@ -71,6 +71,8 @@ export const messages: Messages = {
   kindLink: 'Enlace',
   kindPageCount: 'Número de páginas',
   kindHeadingPage: 'Página del encabezado',
+  kindVisualRegion: 'Área del PDF',
+  visual: 'Comprobación visual',
   pagination: 'Paginación',
   expectedPageCount: 'Número de páginas esperado: {count}',
   actualPageCount: 'Número de páginas real: {count}',
@@ -172,6 +174,7 @@ export const messages: Messages = {
   reasonInternalFound: 'El destino del enlace interno coincide con el encabezado esperado.',
   reasonInternalWrongHeading: 'El enlace interno apunta a otro encabezado en la misma página.',
   reasonPaginationUnavailable: 'No se pudo abrir el PDF para comprobar la paginación.',
+  reasonVisualCliOnly: 'Usa el comando check de la CLI para verificar esta área del PDF.',
   reasonPageCountFound: 'El PDF tiene el número de páginas esperado.',
   reasonPageCountMismatch: 'El número de páginas del PDF difiere del esperado.',
   reasonHeadingRepeated: 'El encabezado aparece varias veces en la capa de texto del PDF.',
@@ -196,6 +199,8 @@ export const messages: Messages = {
     'Manifiesto no válido. Se requiere printwitness/1, expectativas válidas e ID únicos.',
   errorPagination:
     'Manifiesto no válido. Indica un número de páginas o páginas de encabezados sin contradicciones. Usa números enteros positivos.',
+  errorVisual:
+    'Manifiesto no válido. Indica una página numerada desde 1, un área válida y una ruta relativa al PNG de referencia.',
   errorOptions: 'Opciones de origen no válidas. El límite debe ser de 100 a 60000 ms.',
   errorLocalOnly: 'Solo se admiten archivos HTML locales y URL HTTP(S) de loopback.',
   errorHtmlFile: 'Elige un archivo .html o .htm.',

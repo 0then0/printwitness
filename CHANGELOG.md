@@ -4,6 +4,10 @@ Notable user-facing changes are recorded here. Release dates use UTC. Published 
 
 ## [Unreleased]
 
+### Added
+
+- The CLI can compare one PDF region with a local reference PNG alongside text and pagination checks. A mismatch records the physical page, region and differing pixel count and writes a PNG mask embedded in the standalone HTML report. See the [visual region reference](docs/matching.md#visual-region-expectation).
+
 ## [0.4.0] - 2026-11-21
 
 ### Added

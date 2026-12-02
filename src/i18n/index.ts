@@ -1,4 +1,5 @@
 import type { Finding, PdfDestination, Status } from '../core/types.ts';
+import { visualCliOnlyReason } from '../core/visual.ts';
 import { messages as de } from './de.ts';
 import { en, type MessageKey, type Messages } from './en.ts';
 import { messages as es } from './es.ts';
@@ -45,15 +46,18 @@ const kindKeys: Record<Finding['kind'], MessageKey> = {
   link: 'kindLink',
   'page-count': 'kindPageCount',
   'heading-page': 'kindHeadingPage',
+  'visual-region': 'kindVisualRegion',
 };
-export const statusLabel = (locale: Locale, status: Status, includesPageCount = false) =>
-  translator(locale)(status === 'found' && includesPageCount ? 'statusPassed' : statusKeys[status]);
+export const statusLabel = (locale: Locale, status: Status, genericPass = false) =>
+  translator(locale)(status === 'found' && genericPass ? 'statusPassed' : statusKeys[status]);
 export const kindLabel = (locale: Locale, kind: Finding['kind']) =>
   translator(locale)(kindKeys[kind]);
-export const findingSection = (locale: Locale, finding: Finding) =>
-  finding.kind === 'page-count' || finding.kind === 'heading-page'
-    ? translator(locale)('pagination')
-    : finding.section;
+export function findingSection(locale: Locale, finding: Finding) {
+  if (finding.kind === 'page-count' || finding.kind === 'heading-page')
+    return translator(locale)('pagination');
+  if (finding.kind === 'visual-region') return translator(locale)('visual');
+  return finding.section;
+}
 export function paginationLabels(locale: Locale, finding: Finding) {
   const t = translator(locale);
   if (finding.kind === 'page-count')
@@ -128,6 +132,7 @@ export const diagnosticKeys: Record<string, MessageKey> = {
   'The internal link destination aligns with the expected heading.': 'reasonInternalFound',
   'The internal link points to a different heading on the same page.': 'reasonInternalWrongHeading',
   'The PDF could not be opened to check pagination.': 'reasonPaginationUnavailable',
+  [visualCliOnlyReason]: 'reasonVisualCliOnly',
   'The PDF has the expected number of pages.': 'reasonPageCountFound',
   'The PDF page count differs from the expectation.': 'reasonPageCountMismatch',
   'The heading has multiple matches in the PDF text layer.': 'reasonHeadingRepeated',
@@ -154,6 +159,8 @@ export const diagnosticKeys: Record<string, MessageKey> = {
     'errorManifest',
   'Invalid manifest: pagination needs a page count or non-conflicting heading expectations with positive integer page numbers.':
     'errorPagination',
+  'Invalid manifest: visual needs a one-based page number, a valid bounded region and a relative PNG reference path.':
+    'errorVisual',
   'Another operation is running. Wait for it to finish.': 'errorBusy',
   'Report expired or server restarted. Run the check again.': 'errorExpired',
   'v0.1 supports up to 100 PDF pages.': 'errorPageLimit',

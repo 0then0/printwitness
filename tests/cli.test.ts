@@ -18,12 +18,14 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { crc32, deflateSync } from 'node:zlib';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { compare } from '../src/core/compare.ts';
 import { parseManifest } from '../src/core/manifest.ts';
 import type { Manifest, Report } from '../src/core/types.ts';
 import { exitCodes, reportFiles } from '../src/node/cli.ts';
 import { sha256 } from '../src/node/hash.ts';
-import { maxJsonBytes, maxPdfBytes } from '../src/node/limits.ts';
+import { maxJsonBytes, maxPdfBytes, maxReferencePngBytes } from '../src/node/limits.ts';
 import { analyzePdf } from '../src/node/pdf.ts';
 import { startServer } from '../src/node/server.ts';
 
@@ -210,6 +212,293 @@ test('an invalid pagination contract is rejected before reading the PDF', async 
   assert.match(result.stderr, /error\[manifest-invalid\].*pagination/);
   assert.equal(result.stdout, '');
   assert(!(await readdir(w.dir)).includes('out'));
+});
+
+const visual = {
+  page: 1,
+  region: { x: 40.25, y: 92.25, width: 30.5, height: 20.5 },
+  reference: 'assets/plot.png',
+};
+const visualManifest: Manifest = {
+  ...found,
+  pagination: { pageCount: 1, headings: [{ text: 'Required', page: 1 }] },
+  visual,
+};
+const visualManifestPath = 'manifests/expected.json';
+const referencePath = 'manifests/assets/plot.png';
+function referencePng() {
+  // PDF coordinates (44,192) through (54,204) on a 300-point page. The rounded
+  // crop starts at viewport (40,92) and extends to (71,113).
+  const canvas = createCanvas(31, 21);
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#ffffff';
+  context.fillRect(0, 0, 31, 21);
+  context.fillStyle = '#000000';
+  context.fillRect(4, 4, 10, 12);
+  return canvas.toBuffer('image/png');
+}
+function pngChunk(type: string, data: Buffer = Buffer.alloc(0)) {
+  const chunk = Buffer.alloc(12 + data.length);
+  chunk.writeUInt32BE(data.length);
+  chunk.write(type, 4);
+  data.copy(chunk, 8);
+  chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4);
+  return chunk;
+}
+function indexedReferencePng(invalid = false) {
+  const header = Buffer.from(referencePng().subarray(16, 29));
+  header[8] = 2;
+  header[9] = 3;
+  // The same 31 × 21 crop with white index 0 and black index 1, packed four per byte.
+  const stride = 9;
+  const scanlines = Buffer.alloc(21 * stride);
+  for (let y = 4; y < 16; y++)
+    for (let x = 4; x < 14; x++) scanlines[y * stride + 1 + (x >> 2)] |= 1 << (6 - 2 * (x % 4));
+  if (invalid) scanlines[6 * stride + 1] = 0x80;
+  // Encode the PNG Up filter from bottom to top to keep the preceding row available.
+  for (let y = 20; y > 0; y--) {
+    const offset = y * stride;
+    scanlines[offset] = 2;
+    for (let i = 1; i < stride; i++) scanlines[offset + i] -= scanlines[offset - stride + i];
+  }
+  return Buffer.concat([
+    referencePng().subarray(0, 8),
+    pngChunk('IHDR', header),
+    pngChunk('PLTE', Buffer.from([255, 255, 255, 0, 0, 0])),
+    pngChunk('IDAT', deflateSync(scanlines)),
+    pngChunk('IEND'),
+  ]);
+}
+async function visualWorkspace(t: Parameters<typeof workspace>[0]) {
+  const w = await workspace(t);
+  await mkdir(w.file('manifests/assets'), { recursive: true });
+  await put(w, visualManifestPath, visualManifest);
+  await writeFile(w.file(referencePath), referencePng());
+  await copyFile(pdfFixture('visual-region'), w.file('visual-region.pdf'));
+  return w;
+}
+
+test('check compares a decoded crop together with text and pagination and embeds the diff', async (t) => {
+  const w = await visualWorkspace(t);
+  const original = await readFile(w.file('visual-region.pdf'), 'utf8');
+  const plot = '0 g 44 192 10 12 re f';
+  // Same-length edits preserve the stream length and cross-reference offsets.
+  await put(w, 'outside.pdf', original.replace('100 180 10 10 re f', '120 180 10 10 re f'));
+  await put(w, 'missing.pdf', original.replace(plot, ' '.repeat(plot.length)));
+  let baseline: Report | undefined;
+  for (const [pdf, exit, count] of [
+    ['visual-region', exitCodes.passed, 0],
+    ['outside', exitCodes.passed, 0],
+    ['missing', exitCodes.mismatch, 120],
+  ] as const) {
+    const checked = run(w, check(visualManifestPath, `${pdf}.pdf`, pdf, '--json'));
+    assert.equal(checked.status, exit, checked.stderr);
+    const report = await readReport(w.file(`${pdf}/${reportFiles.json}`));
+    assert.deepEqual(JSON.parse(checked.stdout), report);
+    baseline ??= report;
+    assert.equal(report.pdf.pageCount, 1);
+    assert.deepEqual(report.pdf.pages, baseline.pdf.pages);
+    const visualFinding = report.findings.find((f) => f.kind === 'visual-region');
+    assert(visualFinding);
+    assert.equal(report.findings.length, 4);
+    assert.deepEqual(report.findings.slice(0, 3), baseline.findings.slice(0, 3));
+    assert(report.findings.slice(0, 3).every((f) => f.status === 'found'));
+    assert.equal(visualFinding.status, count ? 'mismatch' : 'found');
+    assert.equal(report.status, visualFinding.status);
+    assert.equal(visualFinding.page, 1);
+    assert.deepEqual(visualFinding.region, visual.region);
+    assert.equal(visualFinding.differingPixels, count);
+    assert.deepEqual(visualFinding.evidence, [{ page: 1, box: visual.region, text: '' }]);
+    const html = await readFile(w.file(`${pdf}/${reportFiles.html}`), 'utf8');
+    assert(html.includes('Page 1, region x=40.25, y=92.25, width=30.5, height=20.5'));
+    if (!count) {
+      assert(html.includes('<strong>Passed</strong> · Visual · Visual region'));
+      assert.equal(visualFinding.diffFile, undefined);
+      assert(!(await readdir(w.file(pdf))).includes(reportFiles.visualDiff));
+      assert(!html.includes('class="visual-diff"'));
+      continue;
+    }
+    assert.equal(visualFinding.diffFile, reportFiles.visualDiff);
+    assert(html.includes('120 different pixels'));
+    const diff = await readFile(w.file(`${pdf}/${visualFinding.diffFile}`));
+    assert(html.includes(`data:image/png;base64,${diff.toString('base64')}`));
+    const image = await loadImage(diff);
+    assert.equal(image.naturalWidth, 31);
+    assert.equal(image.naturalHeight, 21);
+    const context = createCanvas(31, 21).getContext('2d');
+    context.drawImage(image, 0, 0);
+    const mask = context.getImageData(0, 0, 31, 21).data;
+    let red = 0;
+    for (let i = 0; i < mask.length; i += 4) {
+      const ink = mask[i + 1] === 0;
+      assert.deepEqual([...mask.subarray(i, i + 4)], ink ? [255, 0, 0, 255] : [255, 255, 255, 255]);
+      if (ink) red++;
+    }
+    assert.equal(red, count);
+  }
+  // The same PDF continues to pass with an older manifest that only checks its text and pagination.
+  const { visual: _, ...legacy } = visualManifest;
+  await put(w, 'legacy.json', legacy);
+  const result = run(w, check('legacy.json', 'missing.pdf', 'legacy', '--json'));
+  assert.equal(result.status, exitCodes.passed, result.stderr);
+  assert.deepEqual((JSON.parse(result.stdout) as Report).findings, baseline?.findings.slice(0, 3));
+  assert.deepEqual((await readdir(w.file('legacy'))).sort(), [reportFiles.html, reportFiles.json]);
+});
+
+test('invalid visual manifest fields and PNG references are configuration errors', async (t) => {
+  const w = await visualWorkspace(t);
+  for (const invalid of [
+    [visual],
+    { ...visual, page: 0 },
+    { ...visual, reference: 'file:///plot.png' },
+    { ...visual, reference: '/plot.png' },
+    { ...visual, region: { ...visual.region, x: -0.5 } },
+    { ...visual, region: { ...visual.region, width: 0 } },
+    { ...visual, region: { ...visual.region, width: Infinity } },
+    { ...visual, region: { x: 0, y: 0, width: 4096, height: 4096 } },
+  ]) {
+    assert.throws(
+      () => parseManifest({ ...visualManifest, visual: invalid }),
+      /Invalid manifest: visual/,
+    );
+  }
+  await writeFile(w.file(referencePath), indexedReferencePng());
+  const indexed = run(w, check(visualManifestPath, 'visual-region.pdf', 'indexed', '--json'));
+  assert.equal(indexed.status, exitCodes.passed, indexed.stderr);
+  const png = referencePng();
+  const insertAfterHeader = (...chunks: Buffer[]) =>
+    Buffer.concat([png.subarray(0, 33), ...chunks, png.subarray(33)]);
+  const withImageData = (data: Buffer) =>
+    Buffer.concat([png.subarray(0, 33), pngChunk('IDAT', data), png.subarray(-12)]);
+  const damaged = referencePng();
+  damaged[damaged.length - 1] ^= 0xff;
+  for (const [bytes, error] of [
+    [Buffer.from('not a PNG'), /Expected a PNG image/],
+    [createCanvas(32, 21).toBuffer('image/png'), /rounded region needs 31 × 21 px/],
+    [referencePng().subarray(0, -12), /PNG chunk structure/],
+    [damaged, /Invalid PNG checksum/],
+    [withImageData(Buffer.from('invalid zlib stream')), /Invalid PNG compressed image data/],
+    [withImageData(deflateSync(Buffer.alloc(10))), /Incomplete PNG image data/],
+    [insertAfterHeader(pngChunk('ABCD')), /Unsupported critical PNG chunk ABCD/],
+    [
+      insertAfterHeader(pngChunk('IDAT'), pngChunk('tEXt', Buffer.from('Test\0value'))),
+      /Invalid PNG chunk structure/i,
+    ],
+    [indexedReferencePng(true), /PNG pixel index is outside the palette/],
+  ] as const) {
+    await writeFile(w.file(referencePath), bytes);
+    const result = run(w, check(visualManifestPath, 'visual-region.pdf', 'out', '--json'));
+    assert.equal(result.status, exitCodes.error);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /error\[reference-invalid\]/);
+    assert.match(result.stderr, error);
+  }
+  await truncate(w.file(referencePath), maxReferencePngBytes + 1);
+  const oversized = run(w, check(visualManifestPath, 'visual-region.pdf', 'out', '--json'));
+  assert.equal(oversized.status, exitCodes.error);
+  assert.match(oversized.stderr, /error\[input-too-large\].*Reference PNG/);
+  await rm(w.file(referencePath));
+  const missing = run(w, check(visualManifestPath, 'visual-region.pdf', 'out', '--json'));
+  assert.equal(missing.status, exitCodes.error);
+  assert.match(missing.stderr, /error\[input-not-found\].*Reference PNG/);
+  assert(!(await readdir(w.dir)).includes('out'));
+});
+
+test('missing pages and out-of-viewport visual regions are unverifiable', async (t) => {
+  const w = await visualWorkspace(t);
+  for (const [variant, selection, reason] of [
+    ['page', { ...visual, page: 2 }, /physical page is missing/],
+    [
+      'bounds',
+      { ...visual, region: { ...visual.region, x: 280.25 } },
+      /outside the PDF page viewport/,
+    ],
+  ] as const) {
+    await put(w, visualManifestPath, { ...base, sections: [], visual: selection });
+    const result = run(w, check(visualManifestPath, 'visual-region.pdf', variant, '--json'));
+    assert.equal(result.status, exitCodes.incomplete, result.stderr);
+    const report = JSON.parse(result.stdout) as Report;
+    const [finding] = report.findings;
+    assert.equal(report.status, 'unverifiable');
+    assert.equal(finding.kind, 'visual-region');
+    assert.equal(finding.status, 'unverifiable');
+    assert.equal(finding.differingPixels, null);
+    assert.equal(finding.diffFile, undefined);
+    assert.match(finding.reason, reason);
+  }
+});
+
+test('failed visual rendering is incomplete and preserves a confirmed pagination mismatch', async (t) => {
+  const w = await visualWorkspace(t);
+  for (const [output, count, exit, status] of [
+    ['cancelled', 1, exitCodes.incomplete, 'unverifiable'],
+    ['cancelled-and-mismatch', 2, exitCodes.mismatch, 'mismatch'],
+  ] as const) {
+    await put(w, visualManifestPath, { ...visualManifest, pagination: { pageCount: count } });
+    const result = run(
+      w,
+      check(visualManifestPath, 'visual-region.pdf', output, '--json'),
+      { PW_FAULT: 'visual-render' },
+      true,
+    );
+    assert.equal(result.status, exit, result.stderr);
+    const report = JSON.parse(result.stdout) as Report;
+    assert.equal(report.status, status);
+    const [text, pagination, finding] = report.findings;
+    assert.equal(text.status, 'found');
+    assert.equal(pagination.status, count === 1 ? 'found' : 'mismatch');
+    assert.equal(finding.kind, 'visual-region');
+    assert.equal(finding.status, 'unverifiable');
+    assert.equal(finding.differingPixels, null);
+    assert.match(finding.reason, /Could not render the visual region.*cancel/i);
+    assert(!(await readdir(w.file(output))).includes(reportFiles.visualDiff));
+  }
+});
+
+test('visual diff output is protected from overwrite and removed on a failed report write', async (t) => {
+  const w = await visualWorkspace(t);
+  await mkdir(w.file('reports'));
+  await put(w, `reports/${reportFiles.visualDiff}`, 'existing diff');
+  const blocked = run(w, check(visualManifestPath, 'plain.pdf', 'reports'));
+  assert.equal(blocked.status, exitCodes.error);
+  assert.match(blocked.stderr, /error\[output-exists\].*printwitness-visual-diff\.png/);
+  assert.deepEqual(await readdir(w.file('reports')), [reportFiles.visualDiff]);
+  assert.equal(
+    await readFile(w.file(`reports/${reportFiles.visualDiff}`), 'utf8'),
+    'existing diff',
+  );
+  const failed = run(
+    w,
+    check(visualManifestPath, 'plain.pdf', 'out'),
+    { PW_FAULT: 'html-write' },
+    true,
+  );
+  assert.equal(failed.status, exitCodes.error);
+  assert.match(failed.stderr, /error\[output-failed\]/);
+  assert(!(await readdir(w.dir)).includes('out'));
+});
+
+test('report publication without hard links preserves files claimed by a concurrent writer', async (t) => {
+  const w = await visualWorkspace(t);
+  const env = { PW_FAULT: 'no-hard-links' };
+  const copied = run(w, check(visualManifestPath, 'plain.pdf', 'copied'), env, true);
+  assert.equal(copied.status, exitCodes.mismatch, copied.stderr);
+  assert.deepEqual((await readdir(w.file('copied'))).sort(), Object.values(reportFiles).sort());
+
+  for (const name of [reportFiles.visualDiff, reportFiles.html]) {
+    const output = `collision-${name}`;
+    const collision = run(
+      w,
+      check(visualManifestPath, 'plain.pdf', output, '--json'),
+      { ...env, PW_RACE_TARGET: name },
+      true,
+    );
+    assert.equal(collision.status, exitCodes.error, collision.stderr);
+    assert.match(collision.stderr, /error\[output-exists\]/);
+    assert.equal(collision.stdout, '');
+    assert.deepEqual(await readdir(w.file(output)), [name]);
+    assert.equal(await readFile(w.file(`${output}/${name}`), 'utf8'), 'concurrent report');
+  }
 });
 
 test('a valid PDF and manifest pass with JSON and HTML evidence from one run', async (t) => {

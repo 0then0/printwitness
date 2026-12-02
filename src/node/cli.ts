@@ -1,28 +1,42 @@
 import { randomUUID } from 'node:crypto';
 import { constants as fsConstants, realpathSync } from 'node:fs';
-import { link, lstat, mkdir, open, rename, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
+import {
+  copyFile,
+  link,
+  lstat,
+  mkdir,
+  open,
+  rmdir,
+  stat,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
 import { constants as osConstants } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { compare } from '../core/compare.ts';
 import { parseManifest } from '../core/manifest.ts';
-import type { Report, Status } from '../core/types.ts';
+import type { Report, Status, VisualExpectation } from '../core/types.ts';
+import { rasterBounds } from '../core/visual.ts';
 import { sha256 } from './hash.ts';
-import { maxJsonBytes, maxPdfBytes } from './limits.ts';
+import { maxJsonBytes, maxPdfBytes, maxReferencePngBytes } from './limits.ts';
 import { reportHtml } from './report.ts';
+import { compareVisualRegion, decodeReferencePng } from './visual.ts';
 
 /** Process exit codes of `printwitness check`; interruption exits with 128 + signal number. */
 export const exitCodes = { passed: 0, mismatch: 1, incomplete: 2, error: 3 } as const;
 export const reportFiles = {
   json: 'printwitness-report.json',
   html: 'printwitness-report.html',
+  visualDiff: 'printwitness-visual-diff.png',
 } as const;
 
 const usage = `Usage: node src/node/cli.ts check --manifest <file> --pdf <file> --output <dir> [--json]
 
 Compare a finished PDF with a saved PrintWitness manifest and write
 ${reportFiles.json} and ${reportFiles.html} to <dir>.
+A visual mismatch also writes ${reportFiles.visualDiff}.
 
 Options:
   --manifest <file>  Frozen printwitness/1 manifest (read only)
@@ -32,7 +46,7 @@ Options:
   -h, --help         Show this help
 
 Exit codes:
-  0  every applicable check was found in the PDF text layer
+  0  every applicable check passed
   1  confirmed violation (at least one mismatch)
   2  manual review needed or check incomplete (manual or unverifiable, no mismatch)
   3  invalid arguments, unreadable input, invalid manifest or failed report output
@@ -113,6 +127,17 @@ function readManifest(bytes: Buffer, path: string) {
   }
 }
 
+async function readReference(manifestPath: string, visual: VisualExpectation) {
+  const path = resolve(dirname(manifestPath), visual.reference);
+  const bytes = await readInput(path, maxReferencePngBytes, 'Reference PNG');
+  try {
+    return await decodeReferencePng(bytes, rasterBounds(visual.region));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new CliError('reference-invalid', `Cannot use reference PNG ${path} (${message}).`);
+  }
+}
+
 const exists = (path: string) =>
   lstat(path).then(
     () => true,
@@ -123,7 +148,10 @@ const exists = (path: string) =>
   );
 
 // Fail before the expensive analysis if the report names are already taken.
-async function assertOutputFree(directory: string) {
+async function assertOutputFree(
+  directory: string,
+  names: string[] = [reportFiles.json, reportFiles.html],
+) {
   try {
     if (!(await stat(directory)).isDirectory())
       throw new CliError(
@@ -135,7 +163,7 @@ async function assertOutputFree(directory: string) {
     if (errno(error) === 'ENOENT') return;
     throw new CliError('output-failed', `Cannot use output ${directory}: ${errno(error)}`);
   }
-  for (const name of Object.values(reportFiles))
+  for (const name of names)
     if (await exists(join(directory, name)))
       throw new CliError(
         'output-exists',
@@ -144,34 +172,32 @@ async function assertOutputFree(directory: string) {
 }
 
 /**
- * Stage every file under a temporary name, then link it to its final name. link() fails
- * if the name appeared in the meantime, so an existing report is never replaced and a
- * partially written file never carries a report name. All staged files are removed on error.
+ * Stage every file before publishing. Links and exclusive copies both fail if another
+ * writer takes a report name. On error, roll back only the files this run published.
  */
-async function writeReports(directory: string, contents: Record<string, string>) {
+async function writeReports(directory: string, contents: Record<string, string | Uint8Array>) {
   const created = await mkdir(directory, { recursive: true }).catch((error) => {
     throw new CliError('output-failed', `Cannot create ${directory}: ${errno(error)}`);
   });
   const temporary: string[] = [];
   const published: string[] = [];
   try {
-    for (const [name, text] of Object.entries(contents)) {
+    for (const [name, content] of Object.entries(contents)) {
       const path = join(directory, `.${name}.${process.pid}.${randomUUID()}.tmp`);
       temporary.push(path);
-      await writeFile(path, text, { flag: 'wx' });
+      await writeFile(path, content, { flag: 'wx' });
     }
     for (const [index, name] of Object.keys(contents).entries()) {
       const target = join(directory, name);
       try {
-        await link(temporary[index], target);
+        await link(temporary[index], target).catch((error) => {
+          if (!['ENOTSUP', 'EPERM', 'ENOSYS', 'EXDEV'].includes(errno(error) ?? '')) throw error;
+          return copyFile(temporary[index], target, fsConstants.COPYFILE_EXCL);
+        });
       } catch (error) {
         if (errno(error) === 'EEXIST')
           throw new CliError('output-exists', `Refusing to overwrite ${target}.`);
-        // File systems without hard links: fall back to a checked rename.
-        if (!['ENOTSUP', 'EPERM', 'ENOSYS', 'EXDEV'].includes(errno(error) ?? '')) throw error;
-        if (await exists(target))
-          throw new CliError('output-exists', `Refusing to overwrite ${target}.`);
-        await rename(temporary[index], target);
+        throw error;
       }
       published.push(target);
     }
@@ -241,12 +267,18 @@ function summary(report: Report, directory: string, code: number) {
       `  ${f.status}: [${plain(f.section, 60)}] ${plain(f.expected)} (${f.id}) — ${plain(f.reason, 200)}`,
     );
   if (open.length > 20) lines.push(`  … ${open.length - 20} more in the JSON report.`);
+  const diff = report.findings.find((f) => f.kind === 'visual-region')?.diffFile;
   lines.push(
     `Reports: ${join(directory, reportFiles.json)}`,
     `         ${join(directory, reportFiles.html)}`,
-    report.manifest.pagination
-      ? 'Visual inspection is required to assess visibility and print quality.'
-      : 'Text-layer check only: visibility, overlap and layout are not verified.',
+  );
+  if (diff) lines.push(`         ${join(directory, diff)}`);
+  lines.push(
+    report.manifest.visual
+      ? 'Visual coverage is limited to the configured region.'
+      : report.manifest.pagination
+        ? 'Visual inspection is required to assess visibility and print quality.'
+        : 'Text-layer check only: visibility, overlap and layout are not verified.',
   );
   return `${lines.join('\n')}\n`;
 }
@@ -315,19 +347,46 @@ export async function main(argv: string[]): Promise<number> {
       await readInput(args.manifest, maxJsonBytes, 'Manifest'),
       args.manifest,
     );
+    if (manifest.visual) await assertOutputFree(args.output, [reportFiles.visualDiff]);
     const pdf = await readInput(args.pdf, maxPdfBytes, 'PDF');
     controller.signal.throwIfAborted();
     const analyzePdf = await loadAnalyzer();
-    const { index, images } = await interruptible(controller.signal, analyzePdf(pdf));
-    const report = compare(manifest, index, {
-      name: basename(args.pdf).slice(0, 500),
-      sha256: sha256(pdf),
-    });
+    const reference = manifest.visual
+      ? await interruptible(controller.signal, readReference(args.manifest, manifest.visual))
+      : undefined;
+    controller.signal.throwIfAborted();
+    const { index, images, visual } = await interruptible(
+      controller.signal,
+      analyzePdf(pdf, { visual: manifest.visual }),
+    );
+    let visualReport: ReturnType<typeof compareVisualRegion> | undefined;
+    if (reference) {
+      try {
+        visualReport = compareVisualRegion(
+          reference,
+          visual ?? { error: 'The PDF render did not return the visual region.' },
+          reportFiles.visualDiff,
+        );
+      } catch (error) {
+        throw new CliError(
+          'output-failed',
+          `Could not create the visual diff PNG (${(error as Error).message}).`,
+        );
+      }
+    }
+    const report = compare(
+      manifest,
+      index,
+      { name: basename(args.pdf).slice(0, 500), sha256: sha256(pdf) },
+      visualReport?.result,
+    );
     controller.signal.throwIfAborted();
     const json = `${JSON.stringify(report, null, 2)}\n`;
+    const diff = visualReport?.diff;
     await writeReports(args.output, {
+      ...(diff && { [reportFiles.visualDiff]: diff }),
       [reportFiles.json]: json,
-      [reportFiles.html]: reportHtml(report, images),
+      [reportFiles.html]: reportHtml(report, images, undefined, diff),
     });
     const code = exitFor(report.status);
     const text = summary(report, args.output, code);

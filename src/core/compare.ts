@@ -12,6 +12,7 @@ import type {
   Report,
   Status,
 } from './types.ts';
+import { type VisualComparison, visualFinding } from './visual.ts';
 
 interface Span {
   start: number;
@@ -71,6 +72,7 @@ export function compare(
   manifest: Manifest,
   pdf: PdfIndex,
   identity: { name: string; sha256: string },
+  visual?: VisualComparison,
 ): Report {
   let text = '';
   const spans: Span[] = [];
@@ -615,6 +617,7 @@ export function compare(
         : 'The heading is on a different PDF page from the expectation.';
     }
   }
+  if (manifest.visual) findings.push(visualFinding(manifest.visual, findings, visual));
   const active = findings.filter((f) => !f.excluded);
   const status: Status = active.some((f) => f.status === 'mismatch')
     ? 'mismatch'

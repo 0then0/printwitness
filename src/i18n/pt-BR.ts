@@ -71,6 +71,8 @@ export const messages: Messages = {
   kindLink: 'Link',
   kindPageCount: 'Número de páginas',
   kindHeadingPage: 'Página do título',
+  kindVisualRegion: 'Área do PDF',
+  visual: 'Verificação visual',
   pagination: 'Paginação',
   expectedPageCount: 'Número de páginas esperado: {count}',
   actualPageCount: 'Número de páginas real: {count}',
@@ -172,6 +174,7 @@ export const messages: Messages = {
   reasonInternalFound: 'O destino do link interno corresponde ao título esperado.',
   reasonInternalWrongHeading: 'O link interno aponta para outro título na mesma página.',
   reasonPaginationUnavailable: 'Não foi possível abrir o PDF para verificar a paginação.',
+  reasonVisualCliOnly: 'Use o comando check da CLI para verificar esta área do PDF.',
   reasonPageCountFound: 'O PDF tem o número de páginas esperado.',
   reasonPageCountMismatch: 'O número de páginas do PDF difere do esperado.',
   reasonHeadingRepeated: 'O título aparece várias vezes na camada de texto do PDF.',
@@ -197,6 +200,8 @@ export const messages: Messages = {
     'Manifesto inválido. São necessários printwitness/1, expectativas válidas e IDs únicos.',
   errorPagination:
     'Manifesto inválido. Informe um número de páginas ou páginas de títulos sem contradições. Use números inteiros positivos.',
+  errorVisual:
+    'Manifesto inválido. Informe um número de página a partir de 1, uma área válida e um caminho relativo para o PNG de referência.',
   errorOptions: 'Opções de origem inválidas. O tempo limite deve ser de 100 a 60000 ms.',
   errorLocalOnly: 'Apenas arquivos HTML locais e URLs HTTP(S) de loopback são aceitos.',
   errorHtmlFile: 'Escolha um arquivo .html ou .htm.',

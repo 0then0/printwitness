@@ -71,6 +71,8 @@ export const messages: Messages = {
   kindLink: 'Lien',
   kindPageCount: 'Nombre de pages',
   kindHeadingPage: 'Page du titre',
+  kindVisualRegion: 'Zone du PDF',
+  visual: 'Vérification visuelle',
   pagination: 'Pagination',
   expectedPageCount: 'Nombre de pages attendu : {count}',
   actualPageCount: 'Nombre de pages réel : {count}',
@@ -173,6 +175,7 @@ export const messages: Messages = {
   reasonInternalFound: 'La destination du lien interne correspond au titre attendu.',
   reasonInternalWrongHeading: 'Le lien interne mène à un autre titre de la même page.',
   reasonPaginationUnavailable: 'Impossible d’ouvrir le PDF pour vérifier la pagination.',
+  reasonVisualCliOnly: 'Vérifiez cette zone du PDF avec la commande check en ligne de commande.',
   reasonPageCountFound: 'Le PDF contient le nombre de pages attendu.',
   reasonPageCountMismatch: 'Le nombre de pages du PDF diffère du nombre attendu.',
   reasonHeadingRepeated: 'Le titre apparaît plusieurs fois dans la couche de texte du PDF.',
@@ -198,6 +201,8 @@ export const messages: Messages = {
     'Manifeste invalide. Format printwitness/1, attentes valides et identifiants uniques requis.',
   errorPagination:
     'Manifeste invalide. Indiquez un nombre de pages ou des pages de titres sans contradiction. Utilisez des nombres entiers positifs.',
+  errorVisual:
+    'Manifeste invalide. Indiquez un numéro de page à partir de 1, une zone valide et un chemin relatif vers le PNG de référence.',
   errorOptions: 'Options de source invalides. Le délai doit être de 100 à 60000 ms.',
   errorLocalOnly:
     'Seuls les fichiers HTML locaux et les URL HTTP(S) de bouclage sont pris en charge.',

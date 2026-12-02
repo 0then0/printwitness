@@ -70,13 +70,15 @@ node /path/to/PrintWitness/src/node/cli.ts check \
 
 For a fixed-layout document, add a top-level `pagination` object to `expected.json`. Set `pageCount` to the exact number of physical pages and add any `headings` as `{ "text": "Release approval", "page": 2 }` entries. For a page-count-only check, use `"pagination": { "pageCount": 2 }` and `"sections": []`. Page numbers start at 1. See the [example manifest](fixtures/pagination/manifest.json) and the [pagination reference](docs/matching.md#pagination-expectations).
 
+To check a chart, illustration or other fixed region, add a top-level `visual` object with its physical page, rectangle and reference PNG path. A visual mismatch writes `printwitness-visual-diff.png` and embeds it in the HTML report. See the [visual region reference](docs/matching.md#visual-region-expectation).
+
 It writes `printwitness-report.json` and the standalone `printwitness-report.html` to a new output directory and never overwrites existing reports. `--json` prints only the JSON report to stdout; the summary and diagnostics go to stderr. Exit codes:
 - `0`: all applicable expectations were confirmed.
 - `1`: confirmed violation (mismatch); it takes priority over incomplete findings in the same report.
 - `2`: manual review needed or the check is incomplete (manual or unverifiable). This is not a pass.
 - `3`: invalid arguments, unreadable input, invalid manifest or failed report output.
 
-Success confirms the manifest's content and pagination expectations against PDF data. `check` reads the manifest as supplied. See the [usage guide](docs/usage.md#check-a-finished-pdf-from-the-command-line) for incomplete results, limits and a CI example that keeps the reports when the check fails.
+Success confirms the configured content, pagination and visual region expectations. `check` reads the manifest as supplied. See the [usage guide](docs/usage.md#check-a-finished-pdf-from-the-command-line) for incomplete results, limits and a CI example that keeps the reports when the check fails.
 
 ## Example report
 

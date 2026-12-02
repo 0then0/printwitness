@@ -70,6 +70,8 @@ export const messages: Messages = {
   kindLink: 'Link',
   kindPageCount: 'Seitenanzahl',
   kindHeadingPage: 'Seite der Überschrift',
+  kindVisualRegion: 'PDF-Bereich',
+  visual: 'Bildprüfung',
   pagination: 'Seitenaufteilung',
   expectedPageCount: 'Erwartete Seitenanzahl: {count}',
   actualPageCount: 'Tatsächliche Seitenanzahl: {count}',
@@ -175,6 +177,7 @@ export const messages: Messages = {
     'Der interne Link verweist auf eine andere Überschrift auf derselben Seite.',
   reasonPaginationUnavailable:
     'Die PDF-Datei konnte zur Prüfung der Seitenaufteilung nicht geöffnet werden.',
+  reasonVisualCliOnly: 'Prüfe diesen PDF-Bereich mit dem Kommandozeilenbefehl check.',
   reasonPageCountFound: 'Die PDF-Datei hat die erwartete Seitenanzahl.',
   reasonPageCountMismatch: 'Die Seitenanzahl weicht von der Erwartung ab.',
   reasonHeadingRepeated: 'Die Überschrift kommt mehrfach in der Textebene der PDF-Datei vor.',
@@ -201,6 +204,8 @@ export const messages: Messages = {
     'Ungültiges Manifest. Erwartet werden printwitness/1, gültige Erwartungen und eindeutige IDs.',
   errorPagination:
     'Ungültiges Manifest. Die Seitenaufteilung erfordert eine Seitenanzahl oder widerspruchsfreie Angaben zu Überschriften. Seitenangaben müssen positive ganze Zahlen sein.',
+  errorVisual:
+    'Ungültiges Manifest. Gib eine Seitenzahl ab 1, einen gültigen Bereich und einen relativen Pfad zur PNG-Referenz an.',
   errorOptions: 'Ungültige Quelloptionen. Zeitlimit muss 100–60000 ms betragen.',
   errorLocalOnly: 'Nur lokale HTML-Dateien und Loopback-HTTP(S)-URLs werden unterstützt.',
   errorHtmlFile: 'Eine .html- oder .htm-Datei wählen.',

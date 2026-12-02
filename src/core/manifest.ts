@@ -1,5 +1,6 @@
 import { normalize } from './normalize.ts';
 import type { Manifest } from './types.ts';
+import { maxVisualDimension, maxVisualRegionPixels, rasterBounds } from './visual.ts';
 
 const maxExpectations = 10_000;
 const object = (x: unknown): x is Record<string, unknown> =>
@@ -40,6 +41,44 @@ function paginationSize(value: unknown): number {
     pagesByHeading.set(text, heading.page);
   }
   return headings.length + (pageCount === undefined ? 0 : 1);
+}
+
+function visualSize(value: unknown): number {
+  if (value === undefined) return 0;
+  const invalid = () => {
+    throw new Error(
+      'Invalid manifest: visual needs a one-based page number, a valid bounded region and a relative PNG reference path.',
+    );
+  };
+  if (!object(value)) return invalid();
+  const { page, region, reference } = value;
+  if (
+    !pageNumber(page) ||
+    !object(region) ||
+    typeof reference !== 'string' ||
+    !reference.trim() ||
+    reference.length > 4096 ||
+    /^[\\/]|[:\p{Cc}]/u.test(reference)
+  )
+    return invalid();
+  const { x, y, width, height } = region;
+  if (
+    typeof x !== 'number' ||
+    typeof y !== 'number' ||
+    typeof width !== 'number' ||
+    typeof height !== 'number' ||
+    ![x, y, width, height].every(Number.isFinite) ||
+    x < 0 ||
+    y < 0 ||
+    x + width <= x ||
+    y + height <= y ||
+    x + width > maxVisualDimension ||
+    y + height > maxVisualDimension
+  )
+    return invalid();
+  const raster = rasterBounds({ x, y, width, height });
+  if (raster.width * raster.height > maxVisualRegionPixels) return invalid();
+  return 1;
 }
 
 // Validate imported portable manifests at the trust boundary, including resource limits.
@@ -86,7 +125,7 @@ export function parseManifest(value: unknown): Manifest {
   )
     fail();
   const ids = new Set<string>();
-  let count = paginationSize(value.pagination);
+  let count = paginationSize(value.pagination) + visualSize(value.visual);
   if (count > maxExpectations || (!count && !value.sections.length)) fail();
   for (const s of value.sections) {
     if (
