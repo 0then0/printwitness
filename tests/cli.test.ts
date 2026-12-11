@@ -90,6 +90,13 @@ const check = (manifest: string, pdf: string, output: string, ...more: string[])
   output,
   ...more,
 ];
+const createReference = (manifest: string, pdf: string) => [
+  'create-reference',
+  '--manifest',
+  manifest,
+  '--pdf',
+  pdf,
+];
 const readReport = async (path: string) => JSON.parse(await readFile(path, 'utf8')) as Report;
 // JSON drops undefined fields; compare the serialized contract without the run time.
 const semantic = ({ createdAt: _, ...report }: Report) => JSON.parse(JSON.stringify(report));
@@ -269,14 +276,145 @@ function indexedReferencePng(invalid = false) {
     pngChunk('IEND'),
   ]);
 }
-async function visualWorkspace(t: Parameters<typeof workspace>[0]) {
+async function visualWorkspace(t: Parameters<typeof workspace>[0], { withReference = true } = {}) {
   const w = await workspace(t);
-  await mkdir(w.file('manifests/assets'), { recursive: true });
+  await mkdir(w.file('manifests'));
   await put(w, visualManifestPath, visualManifest);
-  await writeFile(w.file(referencePath), referencePng());
+  if (withReference) {
+    await mkdir(w.file('manifests/assets'));
+    await writeFile(w.file(referencePath), referencePng());
+  }
   await copyFile(pdfFixture('visual-region'), w.file('visual-region.pdf'));
   return w;
 }
+
+test('create-reference saves the fractional crop for immediate check and preserves existing files', async (t) => {
+  const w = await visualWorkspace(t, { withReference: false });
+  const pdf = 'visual-region.pdf';
+  const manifestBefore = await readFile(w.file(visualManifestPath));
+  const pdfBefore = await readFile(w.file(pdf));
+  const args = createReference(visualManifestPath, pdf);
+  const created = run(w, args);
+  assert.equal(created.status, exitCodes.passed, created.stderr);
+  assert(created.stdout.includes(w.file(referencePath)), created.stdout);
+  const png = await readFile(w.file(referencePath));
+
+  const checked = run(w, check(visualManifestPath, pdf, 'out', '--json'));
+  assert.equal(checked.status, exitCodes.passed, checked.stderr);
+  const report = JSON.parse(checked.stdout) as Report;
+  const finding = report.findings.find((f) => f.kind === 'visual-region');
+  assert.equal(finding?.status, 'found');
+  assert.equal(finding.differingPixels, 0);
+
+  const image = await loadImage(png);
+  assert.equal(image.naturalWidth, 31);
+  assert.equal(image.naturalHeight, 21);
+  const repeated = run(w, args);
+  assert.equal(repeated.status, exitCodes.error);
+  assert.match(repeated.stderr, /error\[output-exists\].*plot\.png/);
+  assert.equal(repeated.stdout, '');
+  assert.deepEqual(await readdir(w.file('manifests/assets')), ['plot.png']);
+  assert.deepEqual(await readFile(w.file(referencePath)), png);
+  assert.deepEqual(await readFile(w.file(visualManifestPath)), manifestBefore);
+  assert.deepEqual(await readFile(w.file(pdf)), pdfBefore);
+});
+
+test('create-reference finishes without rendering later previews', async (t) => {
+  const w = await visualWorkspace(t, { withReference: false });
+  const pdf = 'link-actions.pdf';
+  await copyFile(pdfFixture('link-actions'), w.file(pdf));
+  await put(w, visualManifestPath, { ...base, sections: [], visual });
+  const marker = w.file('later-preview');
+  const env = { PW_FAULT: 'later-preview', PW_MARKER: marker };
+
+  const created = run(w, createReference(visualManifestPath, pdf), env, true);
+  assert.equal(created.status, exitCodes.passed, created.stderr);
+  await assert.rejects(stat(marker), { code: 'ENOENT' });
+
+  await put(w, visualManifestPath, {
+    ...base,
+    sections: [],
+    visual: { ...visual, page: 3, reference: 'assets/missing.png' },
+  });
+  const missing = run(w, createReference(visualManifestPath, pdf), env, true);
+  assert.equal(missing.status, exitCodes.error);
+  assert.match(missing.stderr, /physical page is missing/);
+  await assert.rejects(stat(marker), { code: 'ENOENT' });
+  await assert.rejects(stat(w.file('manifests/assets/missing.png')), { code: 'ENOENT' });
+
+  await put(w, visualManifestPath, { ...base, sections: [], visual });
+  const checked = run(w, check(visualManifestPath, pdf, 'out'), env, true);
+  assert.equal(checked.status, exitCodes.passed, checked.stderr);
+  assert.equal(await readFile(marker, 'utf8'), 'rendered');
+});
+
+test('create-reference reports missing pages, invalid bounds and failed renders without creating a PNG', async (t) => {
+  const w = await visualWorkspace(t, { withReference: false });
+  for (const [selection, reason, fault] of [
+    [{ ...visual, page: 2 }, /physical page is missing/],
+    [{ ...visual, region: { ...visual.region, x: 280.25 } }, /outside the PDF page viewport/],
+    [visual, /Could not render the visual region.*cancel/i, 'visual-render'],
+  ] as const) {
+    await put(w, visualManifestPath, { ...visualManifest, visual: selection });
+    const args = createReference(visualManifestPath, 'visual-region.pdf');
+    const failed = fault ? run(w, args, { PW_FAULT: fault }, true) : run(w, args);
+    assert.equal(failed.status, exitCodes.error);
+    assert.equal(failed.stdout, '');
+    assert.match(failed.stderr, /error\[reference-render-failed\]/);
+    assert.match(failed.stderr, reason);
+    assert.deepEqual(await readdir(w.file('manifests')), ['expected.json']);
+  }
+});
+
+test('create-reference cleans up a failed write and preserves a reference published during the run', async (t) => {
+  const w = await visualWorkspace(t, { withReference: false });
+  const args = createReference(visualManifestPath, 'visual-region.pdf');
+  for (const [fault, reason] of [
+    ['reference-write', /error\[output-failed\].*ENOSPC/],
+    ['no-hard-links', /error\[output-failed\].*ENOTSUP/],
+  ] as const) {
+    const failed = run(w, args, { PW_FAULT: fault }, true);
+    assert.equal(failed.status, exitCodes.error);
+    assert.match(failed.stderr, reason);
+    assert.equal(failed.stdout, '');
+    assert.deepEqual(await readdir(w.file('manifests')), ['expected.json']);
+  }
+
+  const collision = run(w, args, { PW_FAULT: 'reference-race' }, true);
+  assert.equal(collision.status, exitCodes.error);
+  assert.match(collision.stderr, /error\[output-exists\].*plot\.png/);
+  assert.equal(collision.stdout, '');
+  assert.deepEqual(await readdir(w.file('manifests/assets')), ['plot.png']);
+  assert.equal(await readFile(w.file(referencePath), 'utf8'), 'concurrent reference');
+});
+
+test('create-reference leaves a concurrently created directory intact after a write failure', async (t) => {
+  const w = await visualWorkspace(t, { withReference: false });
+  await put(w, visualManifestPath, {
+    ...visualManifest,
+    visual: { ...visual, reference: 'assets/nested/plot.png' },
+  });
+  const directory = 'manifests/assets/nested';
+  const result = run(
+    w,
+    createReference(visualManifestPath, 'visual-region.pdf'),
+    { PW_FAULT: 'reference-directory-race', PW_RACE_TARGET: directory },
+    true,
+  );
+  assert.equal(result.status, exitCodes.error);
+  assert.match(result.stderr, /error\[output-failed\].*ENOSPC/);
+  assert.equal(result.stdout, '');
+  assert.deepEqual(await readdir(w.file(directory)), []);
+});
+
+test('create-reference requires a visual expectation', async (t) => {
+  const w = await workspace(t);
+  await put(w, 'expected.json', found);
+  const result = run(w, createReference('expected.json', 'plain.pdf'));
+  assert.equal(result.status, exitCodes.error);
+  assert.match(result.stderr, /error\[manifest-invalid\].*requires a visual expectation/);
+  assert.equal(result.stdout, '');
+});
 
 test('check compares a decoded crop together with text and pagination and embeds the diff', async (t) => {
   const w = await visualWorkspace(t);
@@ -891,6 +1029,7 @@ test('help prints usage with the exit-code contract', async (t) => {
   const result = run(w, ['--help']);
   assert.equal(result.status, exitCodes.passed);
   assert.match(result.stdout, /^Usage: node src\/node\/cli\.ts check/);
+  assert.match(result.stdout, /create-reference --manifest <file> --pdf <file>/);
   assert.match(result.stdout, /3 {2}invalid arguments/);
   assert.equal(result.stderr, '');
 });

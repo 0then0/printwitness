@@ -22,7 +22,7 @@ import { rasterBounds } from '../core/visual.ts';
 import { sha256 } from './hash.ts';
 import { maxJsonBytes, maxPdfBytes, maxReferencePngBytes } from './limits.ts';
 import { reportHtml } from './report.ts';
-import { compareVisualRegion, decodeReferencePng } from './visual.ts';
+import { compareVisualRegion, decodeReferencePng, encodeVisualPng } from './visual.ts';
 
 /** Process exit codes of `printwitness check`; interruption exits with 128 + signal number. */
 export const exitCodes = { passed: 0, mismatch: 1, incomplete: 2, error: 3 } as const;
@@ -33,24 +33,31 @@ export const reportFiles = {
 } as const;
 
 const usage = `Usage: node src/node/cli.ts check --manifest <file> --pdf <file> --output <dir> [--json]
+       node src/node/cli.ts create-reference --manifest <file> --pdf <file>
 
-Compare a finished PDF with a saved PrintWitness manifest and write
+check compares a finished PDF with a saved PrintWitness manifest and writes
 ${reportFiles.json} and ${reportFiles.html} to <dir>.
 A visual mismatch also writes ${reportFiles.visualDiff}.
 
+create-reference crops the configured visual region from a verified PDF and saves
+it to visual.reference relative to the manifest. Existing files are never replaced.
+
 Options:
   --manifest <file>  Frozen printwitness/1 manifest (read only)
-  --pdf <file>       PDF to check (read only, up to 25 MiB)
-  --output <dir>     Report directory; created if missing, never overwritten
-  --json             Print the JSON report to stdout instead of the text summary
+  --pdf <file>       Input PDF (read only, up to 25 MiB)
+  --output <dir>     Report directory for check, created if missing
+  --json             Print the check JSON report to stdout
   -h, --help         Show this help
 
-Exit codes:
+Exit codes for check:
   0  every applicable check passed
   1  confirmed violation (at least one mismatch)
   2  manual review needed or check incomplete (manual or unverifiable, no mismatch)
   3  invalid arguments, unreadable input, invalid manifest or failed report output
-  128+n  interrupted by signal n (130 for SIGINT, 143 for SIGTERM)
+
+create-reference exits with 0 when it saves the PNG or 3 on error.
+Both commands exit with 128 plus the signal number when interrupted
+(130 for SIGINT, 143 for SIGTERM).
 `;
 
 class CliError extends Error {
@@ -127,8 +134,11 @@ function readManifest(bytes: Buffer, path: string) {
   }
 }
 
+const referencePath = (manifestPath: string, visual: VisualExpectation) =>
+  resolve(dirname(manifestPath), visual.reference);
+
 async function readReference(manifestPath: string, visual: VisualExpectation) {
-  const path = resolve(dirname(manifestPath), visual.reference);
+  const path = referencePath(manifestPath, visual);
   const bytes = await readInput(path, maxReferencePngBytes, 'Reference PNG');
   try {
     return await decodeReferencePng(bytes, rasterBounds(visual.region));
@@ -147,10 +157,11 @@ const exists = (path: string) =>
     },
   );
 
-// Fail before the expensive analysis if the report names are already taken.
+// Fail before the expensive analysis if the output names are already taken.
 async function assertOutputFree(
   directory: string,
   names: string[] = [reportFiles.json, reportFiles.html],
+  hint = ' Choose a new --output directory.',
 ) {
   try {
     if (!(await stat(directory)).isDirectory())
@@ -165,33 +176,58 @@ async function assertOutputFree(
   }
   for (const name of names)
     if (await exists(join(directory, name)))
-      throw new CliError(
-        'output-exists',
-        `Refusing to overwrite ${join(directory, name)}. Choose a new --output directory.`,
-      );
+      throw new CliError('output-exists', `Refusing to overwrite ${join(directory, name)}.${hint}`);
+}
+
+async function createOutputDirectories(directory: string, created: string[]): Promise<void> {
+  try {
+    await mkdir(directory).catch(async (error) => {
+      const parent = dirname(directory);
+      if (errno(error) !== 'ENOENT' || parent === directory) throw error;
+      await createOutputDirectories(parent, created);
+      await mkdir(directory);
+    });
+    created.push(directory);
+  } catch (error) {
+    if (errno(error) !== 'EEXIST' || !(await stat(directory)).isDirectory()) throw error;
+  }
 }
 
 /**
- * Stage every file before publishing. Links and exclusive copies both fail if another
- * writer takes a report name. On error, roll back only the files this run published.
+ * Stage every file before publishing. Reports can fall back to exclusive copies.
+ * Reference readers need the complete PNG as soon as the path appears, so use a link.
  */
-async function writeReports(directory: string, contents: Record<string, string | Uint8Array>) {
-  const created = await mkdir(directory, { recursive: true }).catch((error) => {
-    throw new CliError('output-failed', `Cannot create ${directory}: ${errno(error)}`);
-  });
+async function writeOutputs(
+  directory: string,
+  contents: Record<string, string | Uint8Array>,
+  { kind = 'reports', signal }: { kind?: 'reports' | 'reference PNG'; signal?: AbortSignal } = {},
+) {
+  const created: string[] = [];
   const temporary: string[] = [];
   const published: string[] = [];
   try {
+    await createOutputDirectories(directory, created).catch((error) => {
+      throw new CliError('output-failed', `Cannot create ${directory}: ${errno(error)}`);
+    });
     for (const [name, content] of Object.entries(contents)) {
-      const path = join(directory, `.${name}.${process.pid}.${randomUUID()}.tmp`);
+      const prefix = kind === 'reports' ? name : 'printwitness-reference';
+      const path = join(directory, `.${prefix}.${process.pid}.${randomUUID()}.tmp`);
       temporary.push(path);
-      await writeFile(path, content, { flag: 'wx' });
+      await writeFile(path, content, { flag: 'wx' }).catch((error) => {
+        if (errno(error) === 'EEXIST') temporary.pop();
+        throw error;
+      });
     }
     for (const [index, name] of Object.keys(contents).entries()) {
+      signal?.throwIfAborted();
       const target = join(directory, name);
       try {
         await link(temporary[index], target).catch((error) => {
-          if (!['ENOTSUP', 'EPERM', 'ENOSYS', 'EXDEV'].includes(errno(error) ?? '')) throw error;
+          if (
+            kind === 'reference PNG' ||
+            !['ENOTSUP', 'EPERM', 'ENOSYS', 'EXDEV'].includes(errno(error) ?? '')
+          )
+            throw error;
           return copyFile(temporary[index], target, fsConstants.COPYFILE_EXCL);
         });
       } catch (error) {
@@ -204,22 +240,11 @@ async function writeReports(directory: string, contents: Record<string, string |
   } catch (error) {
     for (const path of published) await unlink(path).catch(() => {});
     for (const path of temporary) await unlink(path).catch(() => {});
-    // Remove only directories this run created, innermost first.
-    if (created)
-      for (let at = directory; ; at = dirname(at)) {
-        if (
-          !(await rmdir(at).then(
-            () => true,
-            () => false,
-          )) ||
-          at === created
-        )
-          break;
-      }
-    if (error instanceof CliError) throw error;
+    for (const path of created.reverse()) await rmdir(path).catch(() => {});
+    if (error instanceof CliError || error instanceof Interrupted) throw error;
     throw new CliError(
       'output-failed',
-      `Could not save reports in ${directory}: ${errno(error) ?? (error as Error).message}`,
+      `Could not save ${kind} in ${directory}: ${errno(error) ?? (error as Error).message}`,
     );
   }
   for (const path of temporary) await unlink(path).catch(() => {});
@@ -245,6 +270,50 @@ function interruptible<T>(signal: AbortSignal, work: Promise<T>): Promise<T> {
     signal.addEventListener('abort', onAbort, { once: true });
     work.then(done, fail).finally(() => signal.removeEventListener('abort', onAbort));
   });
+}
+
+async function createReference(
+  manifestPath: string,
+  pdfPath: string,
+  visual: VisualExpectation,
+  signal: AbortSignal,
+) {
+  const path = referencePath(manifestPath, visual);
+  const directory = dirname(path);
+  const name = basename(path);
+  await assertOutputFree(directory, [name], '');
+  const pdf = await readInput(pdfPath, maxPdfBytes, 'PDF');
+  signal.throwIfAborted();
+  const analyzePdf = await loadAnalyzer();
+  signal.throwIfAborted();
+  const { visual: rendered } = await interruptible(
+    signal,
+    analyzePdf(pdf, { visual, stopAfterVisual: true }),
+  );
+  if (!rendered || 'error' in rendered)
+    throw new CliError(
+      'reference-render-failed',
+      rendered?.error ?? 'The PDF render did not return the visual region.',
+    );
+
+  let png: Buffer;
+  try {
+    png = encodeVisualPng(rendered.pixels);
+  } catch (error) {
+    throw new CliError(
+      'output-failed',
+      `Could not encode the reference PNG (${(error as Error).message}).`,
+    );
+  }
+  if (png.length > maxReferencePngBytes)
+    throw new CliError(
+      'output-failed',
+      `Reference PNG exceeds ${maxReferencePngBytes / 1024 / 1024} MiB: ${path}`,
+    );
+
+  signal.throwIfAborted();
+  await writeOutputs(directory, { [name]: png }, { kind: 'reference PNG', signal });
+  await write(process.stdout, `Created reference PNG: ${path}\n`);
 }
 
 const plain = (value: string, max = 140) => {
@@ -299,21 +368,25 @@ function parse(argv: string[]) {
     }
   })();
   if (values.help) return { help: true as const };
-  if (positionals.length !== 1 || positionals[0] !== 'check')
-    throw new CliError('usage', 'Expected the single command "check".');
+  const command = positionals[0];
+  if (positionals.length !== 1 || (command !== 'check' && command !== 'create-reference'))
+    throw new CliError('usage', 'Expected one command: "check" or "create-reference".');
+  if (command === 'create-reference' && (values.output || values.json !== undefined))
+    throw new CliError('usage', '--output and --json are only available for check.');
   const one = (name: 'manifest' | 'pdf' | 'output') => {
     const list = values[name] ?? [];
     if (list.length !== 1 || !list[0])
       throw new CliError('usage', `Provide --${name} exactly once with a non-empty value.`);
     return resolve(list[0]);
   };
-  return {
+  const inputs = {
     help: false as const,
     manifest: one('manifest'),
     pdf: one('pdf'),
-    output: one('output'),
-    json: !!values.json,
   };
+  return command === 'check'
+    ? ({ ...inputs, command, output: one('output'), json: !!values.json } as const)
+    : ({ ...inputs, command } as const);
 }
 
 const write = (stream: NodeJS.WriteStream, text: string) =>
@@ -327,6 +400,7 @@ export async function main(argv: string[]): Promise<number> {
     console[method] = (...args: unknown[]) => console.error(...args);
   for (const stream of [process.stdout, process.stderr]) stream.on('error', () => {});
   const controller = new AbortController();
+  let creatingReference = false;
   const listeners = (['SIGINT', 'SIGTERM'] as const).map((name) => {
     const listener = () => {
       // A second signal means the user does not want to wait for cleanup.
@@ -342,11 +416,21 @@ export async function main(argv: string[]): Promise<number> {
       await write(process.stdout, usage);
       return exitCodes.passed;
     }
-    await assertOutputFree(args.output);
+    creatingReference = args.command === 'create-reference';
+    if (args.command === 'check') await assertOutputFree(args.output);
     const manifest = readManifest(
       await readInput(args.manifest, maxJsonBytes, 'Manifest'),
       args.manifest,
     );
+    if (args.command === 'create-reference') {
+      if (!manifest.visual)
+        throw new CliError(
+          'manifest-invalid',
+          'create-reference requires a visual expectation in the manifest.',
+        );
+      await createReference(args.manifest, args.pdf, manifest.visual, controller.signal);
+      return exitCodes.passed;
+    }
     if (manifest.visual) await assertOutputFree(args.output, [reportFiles.visualDiff]);
     const pdf = await readInput(args.pdf, maxPdfBytes, 'PDF');
     controller.signal.throwIfAborted();
@@ -383,7 +467,7 @@ export async function main(argv: string[]): Promise<number> {
     controller.signal.throwIfAborted();
     const json = `${JSON.stringify(report, null, 2)}\n`;
     const diff = visualReport?.diff;
-    await writeReports(args.output, {
+    await writeOutputs(args.output, {
       ...(diff && { [reportFiles.visualDiff]: diff }),
       [reportFiles.json]: json,
       [reportFiles.html]: reportHtml(report, images, undefined, diff),
@@ -397,7 +481,10 @@ export async function main(argv: string[]): Promise<number> {
     return code;
   } catch (error) {
     if (error instanceof Interrupted) {
-      await write(process.stderr, `printwitness: ${error.message} No reports were written.\n`);
+      const detail = creatingReference
+        ? 'No reference PNG was written.'
+        : 'No reports were written.';
+      await write(process.stderr, `printwitness: ${error.message} ${detail}\n`);
       return 128 + osConstants.signals[error.signal];
     }
     const failure =

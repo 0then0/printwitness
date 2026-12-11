@@ -72,7 +72,7 @@ node /path/to/PrintWitness/src/node/cli.ts check \
 
 For a fixed-layout document, add a top-level `pagination` object to `expected.json`. Set `pageCount` to the exact number of physical pages and add any `headings` as `{ "text": "Release approval", "page": 2 }` entries. For a page-count-only check, use `"pagination": { "pageCount": 2 }` and `"sections": []`. Page numbers start at 1. See the [example manifest](fixtures/pagination/manifest.json) and the [pagination reference](docs/matching.md#pagination-expectations).
 
-To check a chart, illustration or other fixed region, add a top-level `visual` object with its physical page, rectangle and reference PNG path. A visual mismatch writes `printwitness-visual-diff.png` and embeds it in the HTML report. See the [visual region reference](docs/matching.md#visual-region-expectation).
+To check a chart, illustration or other fixed region, add a top-level `visual` object with its physical page, rectangle and reference PNG path. Use `create-reference` to crop the PNG from a verified PDF. A visual mismatch writes `printwitness-visual-diff.png` and embeds it in the HTML report. See the [CLI guide](docs/usage.md#create-a-visual-reference-from-a-verified-pdf).
 
 It writes `printwitness-report.json` and the standalone `printwitness-report.html` to a new output directory and never overwrites existing reports. `--json` prints only the JSON report to stdout; the summary and diagnostics go to stderr. Exit codes:
 

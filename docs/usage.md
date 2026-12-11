@@ -53,6 +53,20 @@ Download the checked PDF, JSON report or standalone HTML report. HTML exports in
 
 The local server retains at most three checked documents in memory. Restarting clears them. Export results explicitly if you need to keep them. Exports include expected text, page text, URLs and hashes; they are not redacted.
 
+## Create a visual reference from a verified PDF
+
+Add `visual` to the saved manifest with a physical page number, viewport rectangle and relative PNG path. Run `create-reference` on a PDF you have inspected and approved. See the [visual field definitions](matching.md#visual-region-expectation).
+
+```sh
+node /path/to/PrintWitness/src/node/cli.ts create-reference \
+  --manifest expected.json \
+  --pdf verified-invoice.pdf
+```
+
+The command uses the same render and crop as `check` and saves the result at `visual.reference` relative to the manifest. It creates any missing parent directories and uses a hard link to publish the complete PNG without replacing an existing file. The destination filesystem must support hard links. The manifest and PDF are read-only inputs.
+
+The command prints the saved path and exits with `0` on success. If the page or region cannot be rendered, the path is already occupied or the output cannot be saved, it prints the reason to stderr and exits with `3`.
+
 ## Check a finished PDF from the command line
 
 `check` compares a finished PDF with a saved manifest without starting the web interface or any HTTP server. It uses the same manifest parser, PDF.js extraction, comparator and standalone report as **Check PDF**. It does not open the source HTML, create a PDF, capture or replace a manifest, install anything or use the network.
@@ -69,7 +83,7 @@ Run the entry point by its path. Relative `--manifest`, `--pdf` and `--output` v
 
 To verify fixed pagination, add `pagination.pageCount`, `pagination.headings`, or both to `expected.json` before running `check`. For a manifest that only checks pagination, use `"sections": []`. See the [field definitions and example](matching.md#pagination-expectations).
 
-To verify a selected region, add `visual` with the physical page, region coordinates and a local PNG path relative to the manifest. Prepare the PNG from a verified PDF using the [fixed rendering and cropping settings](matching.md#visual-region-expectation).
+To verify a selected region, add `visual` with the physical page, region coordinates and a local PNG path relative to the manifest. Prepare the PNG with [`create-reference`](#create-a-visual-reference-from-a-verified-pdf).
 
 ```sh
 node /path/to/PrintWitness/src/node/cli.ts check \

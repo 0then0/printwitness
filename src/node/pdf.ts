@@ -134,7 +134,11 @@ export interface PdfAnalysis {
 }
 export async function analyzePdf(
   bytes: Uint8Array,
-  { resourceRoot, visual }: { resourceRoot?: URL; visual?: VisualExpectation } = {},
+  {
+    resourceRoot,
+    visual,
+    stopAfterVisual = false,
+  }: { resourceRoot?: URL; visual?: VisualExpectation; stopAfterVisual?: boolean } = {},
 ): Promise<PdfAnalysis> {
   const index: PdfIndex = { pages: [], tokens: [], links: [], warnings: [] };
   const linkAnnotationPages: number[] = [];
@@ -154,7 +158,8 @@ export async function analyzePdf(
     doc = await task.promise;
     index.pageCount = doc.numPages;
     if (doc.numPages > 100) throw new Error('v0.1 supports up to 100 PDF pages.');
-    for (let n = 1; n <= doc.numPages; n++) {
+    const lastPage = stopAfterVisual && visual && visual.page > doc.numPages ? 0 : doc.numPages;
+    for (let n = 1; n <= lastPage; n++) {
       const page = await doc.getPage(n);
       const viewport = page.getViewport({ scale: 1 });
       const rect = (r: number[]): Box => {
@@ -234,6 +239,8 @@ export async function analyzePdf(
         // A resource failure can leave PDF.js with fallback glyphs or missing image data.
         if ('pixels' in visualRender && resources.failures.size)
           visualRender = { error: resourceError(resources.failures) };
+        // Reference creation follows check's analysis order through the selected crop.
+        if (stopAfterVisual) break;
       }
       try {
         const areaScale = Math.sqrt(2_000_000 / (viewport.width * viewport.height));

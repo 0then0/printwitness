@@ -196,6 +196,13 @@ export async function decodeReferencePng(bytes: Buffer, { width, height }: Box) 
   return context.getImageData(0, 0, width, height);
 }
 
+export function encodeVisualPng({ data, width, height }: ImageData): Buffer {
+  const { createCanvas, ImageData } = nodeCanvas();
+  const canvas = createCanvas(width, height);
+  canvas.getContext('2d').putImageData(new ImageData(data, width, height), 0, 0);
+  return canvas.toBuffer('image/png');
+}
+
 export function compareVisualRegion(
   reference: Awaited<ReturnType<typeof decodeReferencePng>>,
   rendered: VisualRender,
@@ -228,8 +235,5 @@ export function compareVisualRegion(
   }
   if (!differingPixels) return { result: { differingPixels } };
 
-  const { createCanvas, ImageData } = nodeCanvas();
-  const canvas = createCanvas(actual.width, actual.height);
-  canvas.getContext('2d').putImageData(new ImageData(pixels, actual.width, actual.height), 0, 0);
-  return { result: { differingPixels, diffFile }, diff: canvas.toBuffer('image/png') };
+  return { result: { differingPixels, diffFile }, diff: encodeVisualPng(actual) };
 }

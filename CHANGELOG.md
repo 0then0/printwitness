@@ -4,6 +4,10 @@ Notable user-facing changes are recorded here. Release dates use UTC. Published 
 
 ## [Unreleased]
 
+### Added
+
+- `create-reference` saves the configured visual region of a verified PDF as a PNG using the same renderer and crop as `check`. It preserves any file already at the reference path. See the [CLI guide](docs/usage.md#create-a-visual-reference-from-a-verified-pdf).
+
 ## [0.5.0] - 2026-12-02
 
 ### Added
