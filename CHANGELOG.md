@@ -4,6 +4,8 @@ Notable user-facing changes are recorded here. Release dates use UTC. Published 
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-11
+
 ### Added
 
 - `create-reference` saves the configured visual region of a verified PDF as a PNG using the same renderer and crop as `check`. It preserves any file already at the reference path. See the [CLI guide](docs/usage.md#create-a-visual-reference-from-a-verified-pdf).
@@ -81,7 +83,8 @@ Notable user-facing changes are recorded here. Release dates use UTC. Published 
 - Seven interface languages and system, light and dark themes.
 - Standalone macOS arm64/x64, Windows x64 and Ubuntu 24.04 x64 packages with bundled Node.js and Chromium, native launchers and installer smoke tests.
 
-[Unreleased]: https://github.com/0then0/PrintWitness/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/0then0/PrintWitness/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/0then0/PrintWitness/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/0then0/PrintWitness/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/0then0/PrintWitness/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/0then0/PrintWitness/compare/v0.2.0...v0.3.0
