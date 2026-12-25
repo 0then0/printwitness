@@ -59,6 +59,36 @@ The count comes from PDF.js `numPages` as soon as the PDF opens. Pages with miss
 
 Use the same [`check` command](usage.md#check-a-finished-pdf-from-the-command-line) with the edited manifest. Pagination checks use the existing status priority and exit codes.
 
+## Bookmark expectations
+
+Add a top-level `bookmarks` list to a saved manifest for CLI `check`. The example checks two independent properties of **Results**. The heading must appear on physical page 2, and the bookmark under **Report** must open that page. If a generator drops the outline, the heading can still pass while the bookmark fails.
+
+```json
+{
+  "schema": "printwitness/1",
+  "createdAt": "2026-12-11T00:00:00.000Z",
+  "source": {
+    "name": "report.html",
+    "sha256": "<SHA-256 of the serialized ready DOM>",
+    "readiness": "dom"
+  },
+  "exclusions": [],
+  "sections": [],
+  "pagination": { "headings": [{ "text": "Results", "page": 2 }] },
+  "bookmarks": [{ "path": ["Report", "Results"], "page": 2 }]
+}
+```
+
+Omit `pagination` for a bookmark-only check. If supplied, `bookmarks` must contain at least one entry. Each `path` lists titles from the root through the target, with 1 to 2,000 levels and up to 100,000 characters per title. Each title must remain nonempty after [text normalization](#text-and-multiplicity). Matching preserves case and level boundaries. A top-level `Results` or `Appendix → Results` cannot satisfy `Report → Results`. The same normalized path cannot specify conflicting pages. Each `page` must be a positive safe integer within `pagination.pageCount` when supplied. Physical pages start at 1.
+
+The CLI reads the PDF outline independently of link annotations and heading text. Named and explicit destinations need only identify a page. Coordinates on that page are irrelevant.
+
+- A unique path pointing to the expected page is `found`. A different known page or a missing path is a `mismatch`.
+- A repeated full path requires `manual` review even if one or all destinations point to the expected page. An unresolved destination or a failed outline read also requires `manual` review.
+- PDF.js returns `null` for an absent outline. The CLI treats that as an empty tree unless PDF.js reports an outline read failure. A reference to a page object outside the physical page tree also requires manual review.
+
+Only CLI `check` reads bookmarks. Desktop checks mark these expectations as `unverifiable`. Manifests without `bookmarks` skip outline extraction.
+
 ## Visual region expectation
 
 Add one optional top-level `visual` object to a `printwitness/1` manifest. Keep any text and pagination expectations you want to check in the same CLI run. Use `"sections": []` if the manifest has no text, row or link expectations.
@@ -122,6 +152,8 @@ The destination must lie within 4 viewport points of the first extracted line's 
 Internal link findings include the label, expected heading, reason and any observed destination in `actualDestination`. The page is one-based and `y` is measured down from the top of the destination page's viewport. The report can retain the raw destination name and fit type even when the location is unresolved. The interface and offline HTML display the observed page and position when available.
 
 The report's `pdf.pageCount` is present when the PDF opens. `pdf.pages` describes the pages that were indexed. A `page-count` finding has `expectedPageCount` and `actualPageCount`, which is `null` when the count is unknown. A `heading-page` finding has the heading text in `expected`, a one-based `expectedPage` and a sorted `actualPages` list of distinct pages detected in the text layer. The list can include candidate pages on a manual result, or be empty when no match could be located. Both findings show the status and reason in JSON and the standalone HTML.
+
+A `bookmark-page` finding retains the original `path` array, the display path in `expected`, the one-based `expectedPage` and the sorted, distinct destination pages in `actualPages`. Titles containing `→` or double quotes appear as quoted JSON strings so a literal arrow stays distinguishable from a level boundary. An empty list means no page was established. Duplicate paths can have just one distinct destination and still require review. Both reports include the path, expected and detected pages, status and reason.
 
 A `visual-region` finding includes the one-based `page`, manifest `region` and `differingPixels`. The count is zero for a match and `null` for an unverifiable result. A mismatch includes `diffFile`, the PNG filename relative to the report directory. The mask is the size of the rounded region and marks differing pixels in red and matching pixels in white. The standalone HTML embeds that mask and can highlight the region on the page preview.
 

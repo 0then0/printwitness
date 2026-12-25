@@ -77,6 +77,10 @@ Use Poppler's `pdfinfo` to confirm the page counts independently. Use `pdftotext
 
 A 2023 report described a named page causing an unexpected empty first page. The fixture uses explicit CSS page breaks to control where the extra page appears. [WeasyPrint issue #1944](https://github.com/Kozea/WeasyPrint/issues/1944)
 
+## Bookmark checks
+
+The same validation run prints one two-page document twice with `tagged: true`, changing only `outline`. The **Results** heading must pass on page 2 in both files. CLI `check` must find **Report → Results** on page 2 in `outline-true.pdf` (exit `0`) and report the missing path in `outline-false.pdf` (exit `1`). Expecting page 1 in the first PDF must report page 2 and exit `1`. The script checks JSON and opens the standalone HTML reports offline.
+
 ## External PDF resources
 
 `node --test tests/pdf.test.ts tests/i18n.test.ts` checks the local [synthetic PDF fixtures](../fixtures/pdf/README.md): predefined-CMap Unicode extraction and frozen-manifest comparison, plain text, textless and corrupt controls, plus unavailable resources in a disposable copy. Both PDF.js's silent empty-text recovery and the application's explicit incomplete-processing diagnosis are asserted. Tests also cover diagnostic translation and standalone report presentation in all seven languages.

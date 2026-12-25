@@ -432,6 +432,37 @@ test('pagination validates normalized heading text and one-based page expectatio
   }
 });
 
+test('bookmark paths, physical pages and the shared expectation limit are validated', () => {
+  const entry = { path: ['Report', 'Results'], page: 2 };
+  const only = { ...paginationOnly(undefined), bookmarks: [entry] };
+  assert.deepEqual(parseManifest(only), only);
+  for (const bookmarks of [
+    null,
+    {},
+    [],
+    [null],
+    [entry, { path: ['Ｒeport', ' Results\u200b '], page: 1 }],
+    ...[
+      [],
+      'Report',
+      [null],
+      ['A', '\u00ad \u200b'],
+      ['x'.repeat(100_001)],
+      Array(2001).fill('A'),
+    ].map((path) => [{ ...entry, path }]),
+    ...[0, -1, 1.5, '2', Number.MAX_SAFE_INTEGER + 1].map((page) => [{ ...entry, page }]),
+  ]) {
+    assert.throws(() => parseManifest({ ...only, bookmarks }), /Invalid manifest: bookmarks/);
+  }
+  assert.throws(
+    () => parseManifest({ ...only, pagination: { pageCount: 1 } }),
+    /Invalid manifest: bookmarks/,
+  );
+  const full = { ...only, bookmarks: Array(10_000).fill(entry) };
+  assert.doesNotThrow(() => parseManifest(full));
+  assert.throws(() => parseManifest({ ...full, pagination: { pageCount: 2 } }), /Invalid manifest/);
+});
+
 test('a repeated heading needs review even when one match is on the expected page', () => {
   const m = paginationOnly({ headings: [{ text: 'Release approval', page: 1 }] });
   for (const [pdf, pages] of [

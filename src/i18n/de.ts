@@ -70,12 +70,15 @@ export const messages: Messages = {
   kindLink: 'Link',
   kindPageCount: 'Seitenanzahl',
   kindHeadingPage: 'Seite der Überschrift',
+  bookmarks: 'Lesezeichen',
+  kindBookmarkPage: 'Zielseite',
   kindVisualRegion: 'PDF-Bereich',
   visual: 'Bildprüfung',
   pagination: 'Seitenaufteilung',
   expectedPageCount: 'Erwartete Seitenanzahl: {count}',
   actualPageCount: 'Tatsächliche Seitenanzahl: {count}',
   expectedHeadingPage: 'Erwartete Seite: {page}',
+  actualPage: 'Tatsächliche Seite: {page}',
   actualHeadingPages: 'Ermittelte Seiten: {pages}',
   pageShort: 'S. {page}',
   noChecks: 'Keine passenden Prüfungen.',
@@ -177,6 +180,13 @@ export const messages: Messages = {
     'Der interne Link verweist auf eine andere Überschrift auf derselben Seite.',
   reasonPaginationUnavailable:
     'Die PDF-Datei konnte zur Prüfung der Seitenaufteilung nicht geöffnet werden.',
+  reasonBookmarkCliOnly: 'Prüfe PDF-Lesezeichen mit dem Kommandozeilenbefehl check.',
+  reasonOutlineUnreadable: 'Die PDF-Lesezeichen konnten nicht gelesen werden.',
+  reasonBookmarkMissing: 'Der Pfad fehlt in den PDF-Lesezeichen.',
+  reasonBookmarkRepeated: 'Mehrere PDF-Lesezeichen haben diesen vollständigen Pfad.',
+  reasonBookmarkUnresolved: 'Die Zielseite des Lesezeichens konnte nicht ermittelt werden.',
+  reasonBookmarkFound: 'Das Lesezeichen verweist auf die erwartete PDF-Seite.',
+  reasonBookmarkMismatch: 'Das Lesezeichen verweist auf eine andere PDF-Seite.',
   reasonVisualCliOnly: 'Prüfe diesen PDF-Bereich mit dem Kommandozeilenbefehl check.',
   reasonPageCountFound: 'Die PDF-Datei hat die erwartete Seitenanzahl.',
   reasonPageCountMismatch: 'Die Seitenanzahl weicht von der Erwartung ab.',
@@ -204,6 +214,8 @@ export const messages: Messages = {
     'Ungültiges Manifest. Erwartet werden printwitness/1, gültige Erwartungen und eindeutige IDs.',
   errorPagination:
     'Ungültiges Manifest. Die Seitenaufteilung erfordert eine Seitenanzahl oder widerspruchsfreie Angaben zu Überschriften. Seitenangaben müssen positive ganze Zahlen sein.',
+  errorBookmarks:
+    'Ungültiges Manifest. Lesezeichen benötigen nicht leere Titelpfade und widerspruchsfreie positive ganzzahlige Seitenzahlen.',
   errorVisual:
     'Ungültiges Manifest. Gib eine Seitenzahl ab 1, einen gültigen Bereich und einen relativen Pfad zur PNG-Referenz an.',
   errorOptions: 'Ungültige Quelloptionen. Zeitlimit muss 100–60000 ms betragen.',

@@ -58,6 +58,23 @@ await writeFile(
   '%PDF-1.7\nDeliberately truncated synthetic PDF.\n',
 );
 
+// The only physical page is object 3. Object 6 looks like a page but has no parent.
+for (const name of ['bookmark-orphan', 'bookmark-unreadable']) {
+  await writeFile(
+    new URL(`${name}.pdf`, output),
+    pdf([
+      '<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << >> >>',
+      '<< /Type /Outlines /First 5 0 R /Last 5 0 R /Count 1 >>',
+      name === 'bookmark-orphan'
+        ? '<< /Title (Results) /Parent 4 0 R /Dest [6 0 R /Fit] >>'
+        : '(not an outline dictionary)',
+      '<< /Type /Page /MediaBox [0 0 300 300] >>',
+    ]),
+  );
+}
+
 const linkActions = [
   ['Named control', '/Dest (renderer-name)'],
   ['Direct control', '/A << /S /GoTo /D [3 0 R /FitH 102] >>'],

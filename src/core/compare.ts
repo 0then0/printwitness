@@ -1,5 +1,5 @@
 import { normalize } from './normalize.ts';
-import { paginationFindings } from './pagination.ts';
+import { bookmarkFindings, paginationFindings } from './pagination.ts';
 import type {
   Box,
   Evidence,
@@ -617,6 +617,7 @@ export function compare(
         : 'The heading is on a different PDF page from the expectation.';
     }
   }
+  findings.push(...bookmarkFindings(manifest, pdf.bookmarks));
   if (manifest.visual) findings.push(visualFinding(manifest.visual, findings, visual));
   const active = findings.filter((f) => !f.excluded);
   const status: Status = active.some((f) => f.status === 'mismatch')

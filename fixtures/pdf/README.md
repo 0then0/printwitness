@@ -8,6 +8,8 @@ These original, non-personal test documents and the frozen manifest are licensed
 - `textless.pdf`: a gray vector rectangle, no text operators. This tests absence of a text layer without requiring an image decoder or OCR.
 - `visual-region.pdf`: the same text and page geometry as `plain.pdf`, with two black vector rectangles. CLI tests move the rectangle outside the selected region or remove the rectangle inside it while preserving text and pagination.
 - `corrupt.pdf`: deliberately truncated synthetic PDF header and text, no catalog or page tree.
+- `bookmark-orphan.pdf` has one physical page. Its **Results** bookmark points to a different page object outside the page tree.
+- `bookmark-unreadable.pdf` has a readable page tree and a string in place of its first outline dictionary. PDF.js can report this failure as a warning and return an empty outline.
 
 `tests/pdf.test.ts` copies only CMaps and standard fonts into a disposable directory containing spaces and Japanese characters. It first checks the CMap document with PDF.js's default Node reader, then deletes **only** `UniJIS-UCS2-H.bcmap` in that copy and verifies empty extraction with `stopAtErrors: true`. The application must instead report a runtime resource failure and `unverifiable`. Removing the standard font also tests that surviving text cannot produce a successful comparison. Absent, unused WASM and CMaps do not fail the controls. The checkout's dependency is never renamed or removed.
 

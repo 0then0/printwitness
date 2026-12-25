@@ -46,6 +46,7 @@ const kindKeys: Record<Finding['kind'], MessageKey> = {
   link: 'kindLink',
   'page-count': 'kindPageCount',
   'heading-page': 'kindHeadingPage',
+  'bookmark-page': 'kindBookmarkPage',
   'visual-region': 'kindVisualRegion',
 };
 export const statusLabel = (locale: Locale, status: Status, genericPass = false) =>
@@ -56,6 +57,7 @@ export function findingSection(locale: Locale, finding: Finding) {
   if (finding.kind === 'page-count' || finding.kind === 'heading-page')
     return translator(locale)('pagination');
   if (finding.kind === 'visual-region') return translator(locale)('visual');
+  if (finding.kind === 'bookmark-page') return translator(locale)('bookmarks');
   return finding.section;
 }
 export function paginationLabels(locale: Locale, finding: Finding) {
@@ -65,14 +67,17 @@ export function paginationLabels(locale: Locale, finding: Finding) {
       expected: t('expectedPageCount', { count: finding.expectedPageCount }),
       actual: t('actualPageCount', { count: finding.actualPageCount ?? '—' }),
     };
-  if (finding.kind === 'heading-page') {
+  if (finding.kind === 'heading-page' || finding.kind === 'bookmark-page') {
     const numbers = new Intl.NumberFormat(locale);
     const pages = new Intl.ListFormat(locale, { type: 'unit' }).format(
       finding.actualPages.map((page) => numbers.format(page)),
     );
     return {
       expected: t('expectedHeadingPage', { page: finding.expectedPage }),
-      actual: t('actualHeadingPages', { pages: pages || '—' }),
+      actual:
+        finding.kind === 'bookmark-page' && finding.actualPages.length <= 1
+          ? t('actualPage', { page: finding.actualPages[0] ?? '—' })
+          : t('actualHeadingPages', { pages: pages || '—' }),
     };
   }
 }
@@ -132,6 +137,15 @@ export const diagnosticKeys: Record<string, MessageKey> = {
   'The internal link destination aligns with the expected heading.': 'reasonInternalFound',
   'The internal link points to a different heading on the same page.': 'reasonInternalWrongHeading',
   'The PDF could not be opened to check pagination.': 'reasonPaginationUnavailable',
+  'Use the CLI check command to verify PDF bookmarks.': 'reasonBookmarkCliOnly',
+  'The PDF outline could not be read.': 'reasonOutlineUnreadable',
+  'The bookmark path is missing from the PDF outline.': 'reasonBookmarkMissing',
+  'Multiple bookmarks have this full path in the PDF outline.': 'reasonBookmarkRepeated',
+  'The bookmark destination page could not be resolved.': 'reasonBookmarkUnresolved',
+  'The bookmark points to the expected PDF page.': 'reasonBookmarkFound',
+  'The bookmark points to a different PDF page.': 'reasonBookmarkMismatch',
+  'Invalid manifest: bookmarks need nonempty title paths and non-conflicting positive integer page numbers.':
+    'errorBookmarks',
   [visualCliOnlyReason]: 'reasonVisualCliOnly',
   'The PDF has the expected number of pages.': 'reasonPageCountFound',
   'The PDF page count differs from the expectation.': 'reasonPageCountMismatch',

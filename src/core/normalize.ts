@@ -6,3 +6,6 @@ export function normalize(text: string): string {
     .replace(/\s+/gu, ' ')
     .trim();
 }
+
+// Keep level boundaries even when a title contains the report's path separator.
+export const bookmarkKey = (path: string[]) => JSON.stringify(path.map(normalize));

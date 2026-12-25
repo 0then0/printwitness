@@ -83,6 +83,8 @@ Run the entry point by its path. Relative `--manifest`, `--pdf` and `--output` v
 
 To verify fixed pagination, add `pagination.pageCount`, `pagination.headings`, or both to `expected.json` before running `check`. For a manifest that only checks pagination, use `"sections": []`. See the [field definitions and example](matching.md#pagination-expectations).
 
+To detect missing or redirected PDF bookmarks, add [`bookmarks`](matching.md#bookmark-expectations) with the full title path and physical page of each destination. Combine it with `pagination.headings` to verify the text and navigation independently.
+
 To verify a selected region, add `visual` with the physical page, region coordinates and a local PNG path relative to the manifest. Prepare the PNG with [`create-reference`](#create-a-visual-reference-from-a-verified-pdf).
 
 ```sh
@@ -101,6 +103,8 @@ The command prints a short result and the non-passing findings, then exits with 
 - `printwitness-report.json`: the report exported by the interface, including the manifest, PDF hash, findings and evidence coordinates.
 - `printwitness-report.html`: the standalone report with embedded page previews, as exported by the interface.
 - `printwitness-visual-diff.png` accompanies a visual mismatch. The HTML embeds the mask so it can be opened on its own.
+
+In the HTML report, select the overall mismatch or review status to jump to the first check with that status. Select a bookmark's linked **Actual page** to inspect its destination, then use **↑ Checks** to return to the same finding. Expand **Technical details** for the PDF and source hashes.
 
 Existing results are never replaced. If a report name already exists, including the PNG mask name when `visual` is configured, the command stops with exit code 3 before reading the PDF. An existing directory with unrelated files is accepted. Files are staged under temporary names and published after all outputs are prepared. On file systems without hard links, publishing uses exclusive copies. Consumers can read the complete set of output files after the command returns a check result. A write failure removes this run's staged and published files. The manifest, PDF and reference PNG are read-only inputs.
 
@@ -124,7 +128,7 @@ The visual finding is **unverifiable** if the selected page or region cannot be 
 
 Success confirms the configured expectations. A visual match covers the selected region under fixed renderer settings. Other areas and print quality require visual inspection. See the [matching reference](matching.md).
 
-The PDF limit is 25 MiB. Page extraction and previews cover up to 100 pages. The page count can still be checked as long as PDF.js opens the document. A manifest may be up to 40 MiB and have up to 100 sections and 10,000 expectations, including pagination and the visual region. Size and file type are checked before a file is read into memory.
+The PDF limit is 25 MiB. Page extraction and previews cover up to 100 pages. The page count can still be checked as long as PDF.js opens the document. A manifest may be up to 40 MiB and have up to 100 sections and 10,000 expectations, including pagination, bookmarks and the visual region. Size and file type are checked before a file is read into memory.
 
 ### Manifest ownership
 

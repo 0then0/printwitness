@@ -1,4 +1,4 @@
-import { normalize } from './normalize.ts';
+import { bookmarkKey, normalize } from './normalize.ts';
 import type { Manifest } from './types.ts';
 import { maxVisualDimension, maxVisualRegionPixels, rasterBounds } from './visual.ts';
 
@@ -6,6 +6,7 @@ const maxExpectations = 10_000;
 const object = (x: unknown): x is Record<string, unknown> =>
   !!x && typeof x === 'object' && !Array.isArray(x);
 const str = (x: unknown): x is string => typeof x === 'string' && x.length <= 100_000;
+const strings = (x: unknown): x is string[] => Array.isArray(x) && x.length <= 2000 && x.every(str);
 const pageNumber = (x: unknown): x is number =>
   typeof x === 'number' && Number.isSafeInteger(x) && x > 0;
 
@@ -15,8 +16,8 @@ function invalidPagination(): never {
   );
 }
 
-function paginationSize(value: unknown): number {
-  if (value === undefined) return 0;
+function validatePagination(value: unknown) {
+  if (value === undefined) return { size: 0 };
   if (!object(value)) invalidPagination();
   const { pageCount, headings = [] } = value;
   if (
@@ -40,7 +41,33 @@ function paginationSize(value: unknown): number {
     if (!text || (previous !== undefined && previous !== heading.page)) invalidPagination();
     pagesByHeading.set(text, heading.page);
   }
-  return headings.length + (pageCount === undefined ? 0 : 1);
+  return { pageCount, size: headings.length + (pageCount === undefined ? 0 : 1) };
+}
+
+function bookmarkSize(value: unknown, pageCount?: number): number {
+  if (value === undefined) return 0;
+  function invalid(): never {
+    throw new Error(
+      'Invalid manifest: bookmarks need nonempty title paths and non-conflicting positive integer page numbers.',
+    );
+  }
+  if (!Array.isArray(value) || !value.length || value.length > maxExpectations) invalid();
+  const pages = new Map<string, number>();
+  for (const entry of value) {
+    if (
+      !object(entry) ||
+      !strings(entry.path) ||
+      !entry.path.length ||
+      !entry.path.every((title) => normalize(title)) ||
+      !pageNumber(entry.page) ||
+      (pageCount !== undefined && entry.page > pageCount)
+    )
+      invalid();
+    const key = bookmarkKey(entry.path);
+    if (pages.has(key) && pages.get(key) !== entry.page) invalid();
+    pages.set(key, entry.page);
+  }
+  return value.length;
 }
 
 function visualSize(value: unknown): number {
@@ -90,8 +117,6 @@ export function parseManifest(value: unknown): Manifest {
   }
   const nonempty = (x: unknown): x is string => str(x) && !!x.trim();
   const nullable = (x: unknown) => x === null || str(x);
-  const strings = (x: unknown): x is string[] =>
-    Array.isArray(x) && x.length <= 2000 && x.every(str);
   const targetIssues = new Set([
     'missing-fragment',
     'duplicate-id',
@@ -125,7 +150,11 @@ export function parseManifest(value: unknown): Manifest {
   )
     fail();
   const ids = new Set<string>();
-  let count = paginationSize(value.pagination) + visualSize(value.visual);
+  const pagination = validatePagination(value.pagination);
+  let count =
+    pagination.size +
+    bookmarkSize(value.bookmarks, pagination.pageCount) +
+    visualSize(value.visual);
   if (count > maxExpectations || (!count && !value.sections.length)) fail();
   for (const s of value.sections) {
     if (

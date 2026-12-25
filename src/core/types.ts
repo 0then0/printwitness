@@ -42,6 +42,10 @@ export interface Pagination {
   pageCount?: number;
   headings?: { text: string; page: number }[];
 }
+export interface BookmarkExpectation {
+  path: string[];
+  page: number;
+}
 export interface VisualExpectation {
   page: number;
   region: Box;
@@ -54,6 +58,7 @@ export interface Manifest {
   exclusions: string[];
   headingTexts?: string[];
   pagination?: Pagination;
+  bookmarks?: BookmarkExpectation[];
   visual?: VisualExpectation;
   sections: Section[];
 }
@@ -96,6 +101,8 @@ export interface PdfIndex {
   tokens: PdfToken[];
   links: PdfLink[];
   linkAnnotationPages?: number[];
+  /** One entry per matching outline item, including unresolved destinations. Null on read failure. */
+  bookmarks?: Map<string, (number | undefined)[]> | null;
   warnings: string[];
   error?: string;
 }
@@ -123,6 +130,12 @@ export type PaginationFinding = FindingBase &
     | { kind: 'page-count'; expectedPageCount: number; actualPageCount: number | null }
     | { kind: 'heading-page'; expectedPage: number; actualPages: number[] }
   );
+export interface BookmarkFinding extends FindingBase {
+  kind: 'bookmark-page';
+  path: string[];
+  expectedPage: number;
+  actualPages: number[];
+}
 export interface VisualFinding extends FindingBase {
   kind: 'visual-region';
   page: number;
@@ -132,6 +145,7 @@ export interface VisualFinding extends FindingBase {
 }
 export type Finding =
   | (FindingBase & { kind: Expectation['kind'] })
+  | BookmarkFinding
   | PaginationFinding
   | VisualFinding;
 export interface Report {

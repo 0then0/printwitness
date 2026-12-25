@@ -345,7 +345,7 @@ function summary(report: Report, directory: string, code: number) {
   lines.push(
     report.manifest.visual
       ? 'Visual coverage is limited to the configured region.'
-      : report.manifest.pagination
+      : report.manifest.pagination || report.manifest.bookmarks
         ? 'Visual inspection is required to assess visibility and print quality.'
         : 'Text-layer check only: visibility, overlap and layout are not verified.',
   );
@@ -441,7 +441,7 @@ export async function main(argv: string[]): Promise<number> {
     controller.signal.throwIfAborted();
     const { index, images, visual } = await interruptible(
       controller.signal,
-      analyzePdf(pdf, { visual: manifest.visual }),
+      analyzePdf(pdf, { visual: manifest.visual, bookmarks: manifest.bookmarks }),
     );
     let visualReport: ReturnType<typeof compareVisualRegion> | undefined;
     if (reference) {

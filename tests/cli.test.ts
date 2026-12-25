@@ -189,6 +189,129 @@ test('check resolves internal link actions and still accepts a legacy URL manife
   assert.equal(legacyReport.findings[0].actualHref, external.href);
 });
 
+test('bookmark paths distinguish parents, preserve duplicate matches and resolve page-only destinations', async (t) => {
+  const w = await workspace(t);
+  await copyFile(pdfFixture('link-actions'), w.file('links.pdf'));
+  const bookmarks = [
+    { path: ['Report', ' Results '], page: 1 },
+    { path: ['Appendix', 'Results'], page: 2 },
+    { path: ['Report', 'Duplicate'], page: 2 },
+    { path: ['Report', 'Broken'], page: 1 },
+    { path: ['Report'], page: 1 },
+  ];
+  await put(w, 'bookmarks.json', { ...manifestOf(), bookmarks });
+  const result = run(
+    w,
+    check('bookmarks.json', 'links.pdf', 'out', '--json'),
+    { PW_FAULT: 'outline-items' },
+    true,
+  );
+  assert.equal(result.status, exitCodes.incomplete, result.stderr);
+  const report = JSON.parse(result.stdout) as Report;
+  assert.equal(report.status, 'manual');
+  assert.deepEqual(
+    report.findings.map((f) => {
+      assert.equal(f.kind, 'bookmark-page');
+      return [f.status, f.actualPages];
+    }),
+    [
+      ['found', [1]],
+      ['found', [2]],
+      ['manual', [1, 2]],
+      ['manual', []],
+      ['manual', []],
+    ],
+  );
+  assert.match(report.findings[2].reason, /Multiple bookmarks/);
+  assert.match(report.findings[3].reason, /could not be resolved/);
+  const html = await readFile(w.file(`out/${reportFiles.html}`), 'utf8');
+  for (const f of report.findings) assert(html.includes(f.reason));
+
+  await put(w, 'missing.json', {
+    ...manifestOf(),
+    bookmarks: [
+      { path: ['Results'], page: 1 },
+      { path: ['Report → Results'], page: 1 },
+      { path: ['<Report>', 'Results'], page: 1 },
+    ],
+  });
+  const missing = run(
+    w,
+    check('missing.json', 'links.pdf', 'missing', '--json'),
+    { PW_FAULT: 'outline-items' },
+    true,
+  );
+  assert.equal(missing.status, exitCodes.mismatch, missing.stderr);
+  const missingFindings = (JSON.parse(missing.stdout) as Report).findings;
+  assert(missingFindings.every((f) => f.status === 'mismatch'));
+  assert.equal(missingFindings[1].expected, '"Report → Results"');
+  assert(
+    (await readFile(w.file(`missing/${reportFiles.html}`), 'utf8')).includes(
+      '&quot;Report → Results&quot;',
+    ),
+  );
+  assert(
+    (await readFile(w.file(`missing/${reportFiles.html}`), 'utf8')).includes(
+      '&lt;Report&gt; → Results',
+    ),
+  );
+});
+
+test('a detached page reference and a damaged outline both require manual review', async (t) => {
+  const w = await workspace(t);
+  await put(w, 'review.json', {
+    ...manifestOf(),
+    pagination: { pageCount: 1 },
+    bookmarks: [{ path: ['Results'], page: 1 }],
+  });
+  for (const [fixture, reason] of [
+    ['bookmark-orphan', /destination page could not be resolved/],
+    ['bookmark-unreadable', /outline could not be read/],
+  ] as const) {
+    const result = run(w, check('review.json', pdfFixture(fixture), fixture, '--json'));
+    assert.equal(result.status, exitCodes.incomplete, result.stderr);
+    const [count, bookmark] = (JSON.parse(result.stdout) as Report).findings;
+    assert.equal(count.status, 'found');
+    assert.equal(bookmark.kind, 'bookmark-page');
+    assert.equal(bookmark.status, 'manual');
+    assert.deepEqual(bookmark.actualPages, []);
+    assert.match(bookmark.reason, reason);
+    const html = await readFile(w.file(`${fixture}/${reportFiles.html}`), 'utf8');
+    assert(html.includes(bookmark.reason));
+  }
+});
+
+test('an outline read failure needs manual review without invalidating independent checks', async (t) => {
+  const w = await workspace(t);
+  for (const pageCount of [1, 2]) {
+    await put(w, 'outline.json', {
+      ...found,
+      pagination: { pageCount },
+      bookmarks: [{ path: ['Required'], page: 1 }],
+    });
+    const result = run(
+      w,
+      check('outline.json', 'plain.pdf', `out-${pageCount}`, '--json'),
+      { PW_FAULT: 'outline-error' },
+      true,
+    );
+    assert.equal(
+      result.status,
+      pageCount === 1 ? exitCodes.incomplete : exitCodes.mismatch,
+      result.stderr,
+    );
+    const [text, count, bookmark] = (JSON.parse(result.stdout) as Report).findings;
+    assert.equal(text.status, 'found');
+    assert.equal(count.status, pageCount === 1 ? 'found' : 'mismatch');
+    assert.equal(bookmark.kind, 'bookmark-page');
+    assert.equal(bookmark.status, 'manual');
+    assert.deepEqual(bookmark.actualPages, []);
+    assert.match(bookmark.reason, /outline could not be read/);
+    const html = await readFile(w.file(`out-${pageCount}/${reportFiles.html}`), 'utf8');
+    assert(html.includes(bookmark.reason));
+  }
+});
+
 test('a page count alone is checked on textless PDFs and stays unknown on unreadable PDFs', async (t) => {
   const w = await workspace(t);
   await put(w, 'count.json', { ...base, sections: [], pagination: { pageCount: 1 } });

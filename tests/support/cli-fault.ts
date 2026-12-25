@@ -4,6 +4,8 @@
 //   PW_FAULT=html-write        writing the HTML report fails after the JSON report was staged
 //   PW_FAULT=no-hard-links     report publication must use copies, with an optional PW_RACE_TARGET
 //   PW_FAULT=visual-render     the PDF.js task for the visual crop is cancelled
+//   PW_FAULT=outline-error     PDF.js rejects the outline read
+//   PW_FAULT=outline-items     synthetic outline over the real link-actions.pdf destinations
 //   PW_FAULT=later-preview    record the second page render in PW_MARKER
 //   PW_FAULT=reference-write  writing the staged PNG fails after writing a partial file
 //   PW_FAULT=reference-race   a concurrent writer claims the reference path at publication
@@ -79,7 +81,12 @@ if (fault === 'reference-directory-race') {
 }
 syncBuiltinESMExports();
 
-if (fault === 'visual-render' || fault === 'later-preview') {
+if (
+  fault === 'visual-render' ||
+  fault === 'later-preview' ||
+  fault === 'outline-error' ||
+  fault === 'outline-items'
+) {
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const data = new Uint8Array(
     readFileSync(new URL('../../fixtures/pdf/plain.pdf', import.meta.url)),
@@ -87,15 +94,36 @@ if (fault === 'visual-render' || fault === 'later-preview') {
   const task = getDocument({ data });
   try {
     const doc = await task.promise;
-    const prototype: PDFPageProxy = Object.getPrototypeOf(await doc.getPage(1));
-    const render = prototype.render;
-    prototype.render = function (parameters) {
-      if (fault === 'later-preview' && this.pageNumber === 2)
-        writeFileSync(process.env.PW_MARKER ?? '', 'rendered');
-      const task = render.call(this, parameters);
-      if (fault === 'visual-render' && parameters.background === '#ffffff') task.cancel();
-      return task;
-    };
+    if (fault === 'outline-error' || fault === 'outline-items') {
+      Object.getPrototypeOf(doc).getOutline = async () => {
+        if (fault === 'outline-error') throw new Error('simulated outline failure');
+        const item = (title: string, dest: unknown, items: unknown[] = []) => ({
+          title,
+          dest,
+          items,
+        });
+        const second = [1, { name: 'Fit' }];
+        return [
+          item('Ｒeport', null, [
+            item('Results', 'renderer-name'),
+            item('Duplicate', second),
+            item('Duplicate\u200b', 'renderer-name'),
+            item('Broken', 'unknown-name'),
+          ]),
+          item('Appendix', null, [item('Results', second)]),
+        ];
+      };
+    } else {
+      const prototype: PDFPageProxy = Object.getPrototypeOf(await doc.getPage(1));
+      const render = prototype.render;
+      prototype.render = function (parameters) {
+        if (fault === 'later-preview' && this.pageNumber === 2)
+          writeFileSync(process.env.PW_MARKER ?? '', 'rendered');
+        const task = render.call(this, parameters);
+        if (fault === 'visual-render' && parameters.background === '#ffffff') task.cancel();
+        return task;
+      };
+    }
   } finally {
     await task.destroy();
   }

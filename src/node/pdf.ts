@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { subscribe, unsubscribe } from 'node:diagnostics_channel';
 import {
   getDocument,
   isValidExplicitDest,
@@ -5,7 +7,14 @@ import {
   type PDFDocumentProxy,
   type PDFPageProxy,
 } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import type { Box, PdfDestination, PdfIndex, VisualExpectation } from '../core/types.ts';
+import { bookmarkKey } from '../core/normalize.ts';
+import type {
+  BookmarkExpectation,
+  Box,
+  PdfDestination,
+  PdfIndex,
+  VisualExpectation,
+} from '../core/types.ts';
 import { maxVisualDimension, rasterBounds } from '../core/visual.ts';
 import { maxVisualPagePixels, maxVisualRenderMs } from './limits.ts';
 import { pdfResources } from './pdf-resources.ts';
@@ -13,6 +22,7 @@ import { pdfResources } from './pdf-resources.ts';
 async function resolveDestination(
   doc: PDFDocumentProxy,
   dest: string | unknown[],
+  pageOnly = false,
 ): Promise<PdfDestination> {
   const observed: PdfDestination = typeof dest === 'string' ? { name: dest } : {};
   try {
@@ -22,7 +32,13 @@ async function resolveDestination(
     observed.type = mode.name;
     const page = typeof ref === 'number' ? ref + 1 : (await doc.getPageIndex(ref)) + 1;
     if (page < 1 || page > doc.numPages) return observed;
+    if (pageOnly && typeof ref !== 'number') {
+      // getPageIndex can return zero for a detached /Page with no /Parent.
+      const actual = (await doc.getPage(page)).ref;
+      if (!actual || actual.num !== ref.num || actual.gen !== ref.gen) return observed;
+    }
     observed.page = page;
+    if (pageOnly) return observed;
 
     // XYZ supplies left/top, while FitH and FitBH only specify a usable top.
     // Other fit modes are page-level evidence for this check.
@@ -41,6 +57,59 @@ async function resolveDestination(
     // A broken page reference or name leaves this destination unresolved.
   }
   return observed;
+}
+
+const outlineContext = new AsyncLocalStorage<PDFDocumentProxy>();
+
+async function readOutline(doc: PDFDocumentProxy) {
+  // PDF.js can catch an outline error and return the same null as for an absent
+  // outline. Observe only this document's warning, without replacing console.warn.
+  let failed = false;
+  const onWarning = (args: unknown) => {
+    if (
+      outlineContext.getStore() === doc &&
+      Array.isArray(args) &&
+      args[0] === 'Warning: Unable to read document outline.'
+    )
+      failed = true;
+  };
+  subscribe('console.warn', onWarning);
+  try {
+    const outline = await outlineContext.run(doc, () => doc.getOutline());
+    return failed ? null : (outline ?? []);
+  } finally {
+    unsubscribe('console.warn', onWarning);
+  }
+}
+
+async function readBookmarks(doc: PDFDocumentProxy, expected: BookmarkExpectation[]) {
+  const matches = new Map<string, (number | undefined)[]>();
+  const depths = new Set<number>();
+  for (const { path } of expected) {
+    matches.set(bookmarkKey(path), []);
+    depths.add(path.length);
+  }
+  const maxDepth = Math.max(...depths);
+  try {
+    const outline = await readOutline(doc);
+    if (!outline) return null;
+    const stack = [{ items: outline, parent: [] as string[] }];
+    for (let level = stack.pop(); level; level = stack.pop()) {
+      for (const { title, dest, items: children } of level.items) {
+        const path = [...level.parent, title];
+        if (children.length && path.length < maxDepth)
+          stack.push({ items: children, parent: path });
+        if (!depths.has(path.length)) continue;
+        const pages = matches.get(bookmarkKey(path));
+        if (pages)
+          pages.push(dest === null ? undefined : (await resolveDestination(doc, dest, true)).page);
+      }
+    }
+    return matches;
+  } catch {
+    // A partial traversal cannot establish either absence or uniqueness.
+    return null;
+  }
 }
 
 // Reuse the canvas factory bundled with PDF.js for previews and visual checks.
@@ -136,11 +205,18 @@ export async function analyzePdf(
   bytes: Uint8Array,
   {
     resourceRoot,
+    bookmarks,
     visual,
     stopAfterVisual = false,
-  }: { resourceRoot?: URL; visual?: VisualExpectation; stopAfterVisual?: boolean } = {},
+  }: {
+    resourceRoot?: URL;
+    bookmarks?: BookmarkExpectation[];
+    visual?: VisualExpectation;
+    stopAfterVisual?: boolean;
+  } = {},
 ): Promise<PdfAnalysis> {
   const index: PdfIndex = { pages: [], tokens: [], links: [], warnings: [] };
+  if (bookmarks?.length) index.bookmarks = null;
   const linkAnnotationPages: number[] = [];
   index.linkAnnotationPages = linkAnnotationPages;
   const namedDestinations = new Map<string, PdfDestination>();
@@ -157,6 +233,7 @@ export async function analyzePdf(
   try {
     doc = await task.promise;
     index.pageCount = doc.numPages;
+    if (bookmarks?.length) index.bookmarks = await readBookmarks(doc, bookmarks);
     if (doc.numPages > 100) throw new Error('v0.1 supports up to 100 PDF pages.');
     const lastPage = stopAfterVisual && visual && visual.page > doc.numPages ? 0 : doc.numPages;
     for (let n = 1; n <= lastPage; n++) {

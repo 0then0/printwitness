@@ -4,6 +4,14 @@ Notable user-facing changes are recorded here. Release dates use UTC. Published 
 
 ## [Unreleased]
 
+### Added
+
+- CLI `check` now verifies [PDF bookmarks](docs/matching.md#bookmark-expectations) by full outline path and physical destination page. JSON and standalone HTML reports flag missing or misdirected bookmarks even when the heading text stays on the expected page.
+
+### Changed
+
+- Standalone HTML reports link the overall status to the first matching issue and provide a return link from the PDF preview. The compact header keeps file hashes under **Technical details**.
+
 ## [0.6.0] - 2026-12-11
 
 ### Added
