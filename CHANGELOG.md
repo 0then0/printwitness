@@ -4,6 +4,8 @@ Notable user-facing changes are recorded here. Release dates use UTC. Published 
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-25
+
 ### Added
 
 - CLI `check` now verifies [PDF bookmarks](docs/matching.md#bookmark-expectations) by full outline path and physical destination page. JSON and standalone HTML reports flag missing or misdirected bookmarks even when the heading text stays on the expected page.
@@ -91,7 +93,8 @@ Notable user-facing changes are recorded here. Release dates use UTC. Published 
 - Seven interface languages and system, light and dark themes.
 - Standalone macOS arm64/x64, Windows x64 and Ubuntu 24.04 x64 packages with bundled Node.js and Chromium, native launchers and installer smoke tests.
 
-[Unreleased]: https://github.com/0then0/PrintWitness/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/0then0/PrintWitness/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/0then0/PrintWitness/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/0then0/PrintWitness/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/0then0/PrintWitness/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/0then0/PrintWitness/compare/v0.3.0...v0.4.0
