@@ -4,6 +4,8 @@ Notable user-facing changes are recorded here. Release dates use UTC. Published 
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-27
+
 ### Added
 
 - CLI `check` can verify [repeated table headers](docs/matching.md#repeated-table-headers) on each physical PDF page with confirmed data rows. JSON and standalone HTML reports identify missing or misplaced column names even when all rows survive.
@@ -97,7 +99,8 @@ Notable user-facing changes are recorded here. Release dates use UTC. Published 
 - Seven interface languages and system, light and dark themes.
 - Standalone macOS arm64/x64, Windows x64 and Ubuntu 24.04 x64 packages with bundled Node.js and Chromium, native launchers and installer smoke tests.
 
-[Unreleased]: https://github.com/0then0/PrintWitness/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/0then0/PrintWitness/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/0then0/PrintWitness/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/0then0/PrintWitness/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/0then0/PrintWitness/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/0then0/PrintWitness/compare/v0.4.0...v0.5.0
