@@ -1,7 +1,7 @@
 import { bookmarkKey } from './normalize.ts';
 import type { BookmarkFinding, Manifest, PaginationFinding, PdfIndex } from './types.ts';
 
-function findingIds(manifest: Manifest) {
+export function findingIds(manifest: Manifest) {
   const ids = new Set(manifest.sections.flatMap((s) => [s.id, ...s.expectations.map((e) => e.id)]));
   return (base: string) => {
     let id = base;

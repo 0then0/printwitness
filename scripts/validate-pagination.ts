@@ -4,7 +4,7 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Report } from '../src/core/types.ts';
-import { chromium, sha256 } from '../src/node/source.ts';
+import { capture, chromium, sha256 } from '../src/node/source.ts';
 
 export async function validatePagination() {
   const fixture = new URL('../fixtures/pagination/', import.meta.url);
@@ -158,6 +158,93 @@ export async function validatePagination() {
       console.log(
         `Bookmark ${variant}: ${bookmark.status}, heading ${heading.status}, exit ${exit}`,
       );
+    }
+    const rows = Array.from({ length: 50 }, (_, i) => [`Item-${101 + i}`, String(1001 + i)]);
+    const table = `<!doctype html><style>
+      @page { size: A4; margin: 12mm }
+      table { width: 100%; border-collapse: collapse }
+      th, td { text-align: left }
+      tr { height: 36px; break-inside: avoid }
+      </style><section id="prices"><h1>Prices</h1><p>All prices in USD.</p>
+      <table><thead><tr><th>Product</th><th>Amount</th></tr></thead>
+      <tbody>${rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</tbody></table></section>`;
+    const sourcePath = join(output, 'prices.html');
+    await writeFile(sourcePath, table);
+    const original = await capture({
+      source: sourcePath,
+      selectors: ['#prices'],
+      exclusions: [],
+      ready: { mode: 'dom', value: '', timeout: 10000 },
+    });
+    const section = original.sections[0];
+    const header = section.expectations.find((e) => e.role === 'table-header');
+    assert(header);
+    const repeatedTableHeaders = [{ sectionId: section.id, headerId: header.id }];
+    const once = join(output, 'once.json');
+    const repeated = join(output, 'repeated.json');
+    await writeFile(once, JSON.stringify(original));
+    await writeFile(repeated, JSON.stringify({ ...original, repeatedTableHeaders }));
+    await page.setContent(table);
+    for (const display of ['table-header-group', 'table-row-group']) {
+      const repeats = display === 'table-header-group';
+      await page.locator('thead').evaluate((el, value) => {
+        el.style.display = value;
+      }, display);
+      const pdf = join(output, `${display}.pdf`);
+      await page.pdf({ path: pdf, format: 'A4', tagged: true });
+      const legacy = await check(once, pdf, `${display}-once`, 0);
+      assert.equal(legacy.pdf.pageCount, 2);
+      assert.deepEqual(
+        legacy.pdf.pages.map((p) => p.text.includes('Product Amount')),
+        [true, repeats],
+      );
+      assert.deepEqual(
+        legacy.pdf.pages.flatMap((p) => p.text.match(/Item-\d+ \d+/g) ?? []),
+        rows.map((r) => r.join(' ')),
+      );
+      assert(!legacy.findings.some((f) => f.kind === 'table-header-page'));
+      assert.equal(await offline.locator('li:not(.found)').count(), 0);
+
+      const report = await check(repeated, pdf, display, repeats ? 0 : 1);
+      const findings = report.findings.filter((f) => f.kind === 'table-header-page');
+      assert.deepEqual(
+        findings.map((f) => [f.page, f.status]),
+        [
+          [1, 'found'],
+          [2, repeats ? 'found' : 'mismatch'],
+        ],
+      );
+      assert.equal(report.findings.filter((f) => f.status !== 'found').length, repeats ? 0 : 1);
+      for (const f of findings) {
+        assert.equal(f.sectionId, section.id);
+        assert.equal(f.headerId, header.id);
+        assert.equal(f.expected, 'Product Amount');
+        const item = offline
+          .locator('li')
+          .filter({ has: offline.locator(`[data-finding="${f.id}"]`) });
+        assert.equal(await item.getAttribute('class'), f.status);
+        assert.equal(await item.locator('small').textContent(), f.reason);
+        assert((await item.textContent())?.includes(f.expected));
+        const link = item.getByRole('link', {
+          name: `Prices · Repeated table header · PDF page ${f.page}`,
+        });
+        assert.equal(await link.getAttribute('href'), `#page-${f.page}`);
+        if (f.status === 'mismatch') {
+          assert.match(f.reason, /missing/);
+          for (const width of [1280, 320]) {
+            await offline.setViewportSize({ width, height: 720 });
+            assert(
+              await offline.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+            );
+            await offline.getByRole('link', { name: /Mismatch ↓/ }).click();
+            await link.click();
+            assert.equal(await offline.locator('figure:target').getAttribute('id'), 'page-2');
+            assert((await offline.locator('figure:target rect.active').count()) > 0);
+            await offline.locator('figure:target a').click();
+          }
+        }
+      }
+      console.log(`${display}: 2 pages, 50 rows, once ${legacy.status}, repeated ${report.status}`);
     }
     console.log(`Pagination and bookmark PDFs and CLI reports: ${output}`);
   } finally {

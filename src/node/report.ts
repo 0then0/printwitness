@@ -1,3 +1,4 @@
+import { headerCliOnlyReason } from '../core/table-headers.ts';
 import type { Report } from '../core/types.ts';
 import { visualCliOnlyReason } from '../core/visual.ts';
 import {
@@ -34,7 +35,9 @@ export function reportHtml(
           ? f.actualPages.length === 1
             ? f.actualPages[0]
             : undefined
-          : f.evidence[0]?.page;
+          : f.kind === 'table-header-page'
+            ? f.page
+            : f.evidence[0]?.page;
       const id = `data-finding="${escapeHtml(f.id)}"`;
       const link = (label: string) =>
         page && page <= report.pdf.pages.length
@@ -61,11 +64,14 @@ export function reportHtml(
             f.kind === 'page-count' || f.kind === 'bookmark-page' || f.kind === 'visual-region',
           );
       const reason =
-        f.kind === 'visual-region' && f.reason !== visualCliOnlyReason
+        (f.kind === 'visual-region' && f.reason !== visualCliOnlyReason) ||
+        (f.kind === 'table-header-page' && f.reason !== headerCliOnlyReason)
           ? f.reason
           : diagnostic(locale, f.reason);
       const section = location ? '' : `${escapeHtml(findingSection(locale, f))} · `;
-      const label = `<strong>${escapeHtml(status)}</strong> · ${section}${escapeHtml(kindLabel(locale, f.kind))}`;
+      const pageLabel =
+        f.kind === 'table-header-page' && page ? ` · ${escapeHtml(t('pdfPage', { page }))}` : '';
+      const label = `<strong>${escapeHtml(status)}</strong> · ${section}${escapeHtml(kindLabel(locale, f.kind))}${pageLabel}`;
       return `<li class="${f.status}" id="check-${index}" tabindex="-1"><div class="label">${pagination ? label : link(label)}</div>${expected}${target}<small>${escapeHtml(reason)}</small>${diff}</li>`;
     })
     .join('');

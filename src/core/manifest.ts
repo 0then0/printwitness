@@ -1,5 +1,5 @@
 import { bookmarkKey, normalize } from './normalize.ts';
-import type { Manifest } from './types.ts';
+import type { Manifest, Section } from './types.ts';
 import { maxVisualDimension, maxVisualRegionPixels, rasterBounds } from './visual.ts';
 
 const maxExpectations = 10_000;
@@ -66,6 +66,40 @@ function bookmarkSize(value: unknown, pageCount?: number): number {
     const key = bookmarkKey(entry.path);
     if (pages.has(key) && pages.get(key) !== entry.page) invalid();
     pages.set(key, entry.page);
+  }
+  return value.length;
+}
+
+function repeatedHeaderSize(value: unknown, sections: Section[]): number {
+  if (value === undefined) return 0;
+  function invalid(): never {
+    throw new Error(
+      'Invalid manifest: repeatedTableHeaders needs distinct sections with rows and a single active table header identified by sectionId and headerId.',
+    );
+  }
+  if (!Array.isArray(value) || !value.length || value.length > sections.length) invalid();
+  const seen = new Set<string>();
+  for (const entry of value) {
+    if (
+      !object(entry) ||
+      !str(entry.sectionId) ||
+      !str(entry.headerId) ||
+      seen.has(entry.sectionId)
+    )
+      invalid();
+    seen.add(entry.sectionId);
+    const section = sections.find((s) => s.id === entry.sectionId);
+    if (section?.headers.length !== 1) invalid();
+    const headers = section.expectations.filter((e) => e.role === 'table-header');
+    if (
+      headers.length !== 1 ||
+      headers[0].id !== entry.headerId ||
+      headers[0].excluded ||
+      !normalize(headers[0].text) ||
+      normalize(headers[0].text) !== normalize(section.headers[0]) ||
+      !section.expectations.some((e) => e.kind === 'row')
+    )
+      invalid();
   }
   return value.length;
 }
@@ -205,5 +239,7 @@ export function parseManifest(value: unknown): Manifest {
       ids.add(e.id);
     }
   }
+  if (count + repeatedHeaderSize(value.repeatedTableHeaders, value.sections) > maxExpectations)
+    fail();
   return structuredClone(value) as unknown as Manifest;
 }

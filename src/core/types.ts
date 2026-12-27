@@ -58,6 +58,7 @@ export interface Manifest {
   exclusions: string[];
   headingTexts?: string[];
   pagination?: Pagination;
+  repeatedTableHeaders?: { sectionId: string; headerId: string }[];
   bookmarks?: BookmarkExpectation[];
   visual?: VisualExpectation;
   sections: Section[];
@@ -136,6 +137,11 @@ export interface BookmarkFinding extends FindingBase {
   expectedPage: number;
   actualPages: number[];
 }
+export interface TableHeaderFinding extends FindingBase {
+  kind: 'table-header-page';
+  headerId: string;
+  page: number | null;
+}
 export interface VisualFinding extends FindingBase {
   kind: 'visual-region';
   page: number;
@@ -147,6 +153,7 @@ export type Finding =
   | (FindingBase & { kind: Expectation['kind'] })
   | BookmarkFinding
   | PaginationFinding
+  | TableHeaderFinding
   | VisualFinding;
 export interface Report {
   schema: 'printwitness-report/1';

@@ -4,6 +4,10 @@ Notable user-facing changes are recorded here. Release dates use UTC. Published 
 
 ## [Unreleased]
 
+### Added
+
+- CLI `check` can verify [repeated table headers](docs/matching.md#repeated-table-headers) on each physical PDF page with confirmed data rows. JSON and standalone HTML reports identify missing or misplaced column names even when all rows survive.
+
 ## [0.7.0] - 2026-12-25
 
 ### Added

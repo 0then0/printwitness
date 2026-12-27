@@ -73,6 +73,7 @@ export const messages: Messages = {
   kindHeadingPage: 'Página do título',
   bookmarks: 'Marcadores',
   kindBookmarkPage: 'Página de destino',
+  kindTableHeaderPage: 'Cabeçalho de tabela repetido',
   kindVisualRegion: 'Área do PDF',
   visual: 'Verificação visual',
   pagination: 'Paginação',
@@ -184,6 +185,8 @@ export const messages: Messages = {
   reasonBookmarkUnresolved: 'Não foi possível identificar a página de destino do marcador.',
   reasonBookmarkFound: 'O marcador aponta para a página esperada do PDF.',
   reasonBookmarkMismatch: 'O marcador aponta para outra página do PDF.',
+  reasonHeaderCliOnly:
+    'Use o comando check da CLI para verificar os cabeçalhos de tabela repetidos.',
   reasonVisualCliOnly: 'Use o comando check da CLI para verificar esta área do PDF.',
   reasonPageCountFound: 'O PDF tem o número de páginas esperado.',
   reasonPageCountMismatch: 'O número de páginas do PDF difere do esperado.',

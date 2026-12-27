@@ -331,10 +331,12 @@ function summary(report: Report, directory: string, code: number) {
     `PDF: ${plain(report.pdf.name)} · ${pages} · sha256 ${report.pdf.sha256}`,
     `Findings: ${tally.found} found, ${tally.mismatch} mismatch, ${tally.manual} manual, ${tally.unverifiable} unverifiable, ${tally.excluded} excluded`,
   ];
-  for (const f of open.slice(0, 20))
+  for (const f of open.slice(0, 20)) {
+    const page = f.kind === 'table-header-page' && f.page ? `, PDF page ${f.page}` : '';
     lines.push(
-      `  ${f.status}: [${plain(f.section, 60)}] ${plain(f.expected)} (${f.id}) — ${plain(f.reason, 200)}`,
+      `  ${f.status}: [${plain(f.section, 60)}${page}] ${plain(f.expected)} (${f.id}) — ${plain(f.reason, 200)}`,
     );
+  }
   if (open.length > 20) lines.push(`  … ${open.length - 20} more in the JSON report.`);
   const diff = report.findings.find((f) => f.kind === 'visual-region')?.diffFile;
   lines.push(
@@ -345,7 +347,9 @@ function summary(report: Report, directory: string, code: number) {
   lines.push(
     report.manifest.visual
       ? 'Visual coverage is limited to the configured region.'
-      : report.manifest.pagination || report.manifest.bookmarks
+      : report.manifest.pagination ||
+          report.manifest.bookmarks ||
+          report.manifest.repeatedTableHeaders
         ? 'Visual inspection is required to assess visibility and print quality.'
         : 'Text-layer check only: visibility, overlap and layout are not verified.',
   );

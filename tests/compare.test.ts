@@ -531,3 +531,234 @@ test('a partially indexed PDF retains its physical count and observed heading pa
   assert.deepEqual(heading.actualPages, [2]);
   assert.match(heading.reason, /lack usable extracted text/);
 });
+
+const tableManifest = () => {
+  const m = manifest([
+    exp('Product Amount', { id: 'head', role: 'table-header' }),
+    exp('Tea 10', { kind: 'row', cells: ['Tea', '10'] }),
+    exp('Milk 20', { kind: 'row', cells: ['Milk', '20'] }),
+  ]);
+  m.sections[0].headers = ['Product Amount'];
+  m.repeatedTableHeaders = [{ sectionId: 's1', headerId: 'head' }];
+  return m;
+};
+function tableIndex(...pages: string[][]) {
+  const pdf = index(...pages);
+  pdf.tokens = pdf.tokens.flatMap((token) =>
+    token.text.split('|').map((text, i) => ({
+      ...token,
+      text,
+      box: { ...token.box, x: 10 + i * 120, width: text.length * 6 },
+    })),
+  );
+  return pdf;
+}
+const headers = (pdf: PdfIndex, m = tableManifest()) =>
+  check(m, pdf).findings.filter((f) => f.kind === 'table-header-page');
+const start = ['Title', 'Required', 'Introduction', 'Product|Amount', 'Tea|10'];
+
+test('repeated table header references require one active header and count towards the limit', () => {
+  const m = tableManifest();
+  assert.deepEqual(parseManifest(m), m);
+  const entry = { sectionId: 's1', headerId: 'head' };
+  for (const repeatedTableHeaders of [
+    null,
+    {},
+    [],
+    [null],
+    [entry, entry],
+    [{ ...entry, sectionId: 'unknown' }],
+    [{ ...entry, headerId: 'Tea 10' }],
+    [{ ...entry, headerId: ['head'] }],
+  ])
+    assert.throws(
+      () => parseManifest({ ...m, repeatedTableHeaders }),
+      /Invalid manifest: repeatedTableHeaders/,
+    );
+  const section = m.sections[0];
+  const [header, ...rows] = section.expectations;
+  for (const change of [
+    { headers: ['Different'] },
+    { headers: ['Product Amount', 'Product Amount'] },
+    { expectations: [header] },
+    { expectations: [{ ...header, excluded: 'optional' }, ...rows] },
+    { expectations: [header, { ...header, id: 'second' }, ...rows] },
+  ])
+    assert.throws(
+      () => parseManifest({ ...m, sections: [{ ...section, ...change }] }),
+      /Invalid manifest: repeatedTableHeaders/,
+    );
+  assert.throws(
+    () => parseManifest({ ...m, bookmarks: Array(9997).fill({ path: ['A'], page: 1 }) }),
+    /Invalid manifest/,
+  );
+});
+
+test('compare checks only physical data pages, ignoring neighboring header copies', () => {
+  const pdf = tableIndex(['Cover'], start, ['Milk|20', 'Appendix', 'Product|Amount']);
+  const [first, second] = headers(pdf);
+  assert.equal(first.page, 2);
+  assert.equal(first.status, 'found');
+  assert.equal(second.page, 3);
+  assert.equal(second.status, 'mismatch');
+  assert.match(second.reason, /missing/);
+  assert.deepEqual(
+    second.evidence.map((e) => e.text),
+    ['Milk', '20'],
+  );
+  const before = tableIndex(
+    ['Title', 'Product|Amount', 'Required', 'Tea|10'],
+    ['Product|Amount', 'Milk|20', 'Appendix'],
+  );
+  assert.deepEqual(
+    headers(before).map((f) => f.status),
+    ['mismatch', 'found'],
+  );
+  assert.equal(headers(tableIndex([...start, 'Milk|20']))[0].status, 'manual');
+});
+
+test('header placement uses coordinates even if extraction order differs', () => {
+  const pdf = tableIndex(start, ['Product|Amount', 'Milk|20', 'Appendix']);
+  for (const t of pdf.tokens.filter((t) => t.page === 2 && t.box.y === 20)) t.box.y = 55;
+  const [, misplaced] = headers(pdf);
+  assert.equal(misplaced.status, 'mismatch');
+  assert.match(misplaced.reason, /below/);
+  for (const t of pdf.tokens.filter((t) => t.page === 2 && t.box.y === 55)) t.box.y = 34;
+  assert.equal(headers(pdf)[1].status, 'manual');
+  const reversed = tableIndex(start, ['Amount|Product', 'Milk|20', 'Appendix']);
+  assert.equal(headers(reversed)[1].status, 'mismatch');
+  const wrapped = tableIndex(start, ['Product', 'Amount', 'Milk|20', 'Appendix']);
+  assert.equal(headers(wrapped)[1].status, 'manual');
+});
+
+test('split and competing row locations do not establish table pages', () => {
+  for (const pdf of [
+    tableIndex([...start, 'Milk'], ['20', 'Appendix']),
+    tableIndex([...start, 'Milk|20'], ['Milk|20', 'Appendix']),
+  ]) {
+    const findings = headers(pdf);
+    assert.deepEqual(
+      findings.map((f) => [f.page, f.status]),
+      [
+        [1, 'manual'],
+        [2, 'manual'],
+      ],
+    );
+    assert.match(findings[1].reason, /row/);
+  }
+});
+
+test('a body record identical to a header can establish neither record nor repetition', () => {
+  const m = tableManifest();
+  m.sections[0].expectations.push(
+    exp('Product Amount', { id: 'body', kind: 'row', cells: ['Product', 'Amount'] }),
+  );
+  const pdf = tableIndex(start, ['Product|Amount', 'Milk|20', 'Appendix']);
+  assert.equal(check(m, pdf).findings.find((f) => f.id === 'body')?.status, 'manual');
+  assert.equal(headers(pdf, m)[0].status, 'manual');
+  assert.match(headers(pdf, m)[0].reason, /indistinguishable/);
+});
+
+test('zero confirmed rows and incomplete extraction never pass the repetition check', () => {
+  const missing = tableIndex(['Title', 'Required', 'Product|Amount', 'Appendix']);
+  const [review] = headers(missing);
+  assert.equal(review.status, 'manual');
+  assert.equal(review.page, null);
+  assert.match(review.reason, /No data row/);
+  assert.equal(check(tableManifest(), missing).status, 'mismatch');
+  const partial = tableIndex(start, ['Product|Amount', 'Milk|20', 'Appendix']);
+  partial.pageCount = 3;
+  assert.equal(check(tableManifest(), partial).status, 'manual');
+  assert.match(headers(partial).at(-1)?.reason ?? '', /Incomplete/);
+  partial.error = 'Extraction interrupted';
+  assert.equal(headers(partial)[0].status, 'manual');
+  assert.equal(headers(partial)[0].reason, partial.error);
+  const blank = tableIndex(start, [], ['Milk|20', 'Appendix']);
+  const findings = headers(blank);
+  assert(findings.some((f) => f.status === 'manual'));
+  assert(findings.some((f) => f.page === 3 && f.status === 'mismatch'));
+});
+
+test('ambiguous table boundaries, exclusions and desktop checks cannot yield a pass', () => {
+  const m = tableManifest();
+  const pdf = tableIndex(start, ['Product|Amount', 'Milk|20', 'Appendix']);
+  const desktop = compare(m, pdf, { name: 'prices.pdf', sha256: 'test' }, undefined, 'desktop');
+  assert.equal(desktop.status, 'unverifiable');
+  assert.match(desktop.findings.at(-1)?.reason ?? '', /CLI/);
+  const split = tableManifest();
+  split.sections[0].expectations.splice(2, 0, exp('Other table'));
+  assert.equal(headers(pdf, split)[0].status, 'manual');
+  const rows = m.sections[0].expectations.filter((e) => e.kind === 'row');
+  rows[1].excluded = 'Optional';
+  assert.deepEqual(
+    headers(pdf, m).map((f) => f.page),
+    [1],
+  );
+  rows[0].excluded = 'Optional';
+  assert.equal(check(m, pdf).status, 'manual');
+});
+
+test('ambiguous records cannot hide a missing header above an independent row', () => {
+  for (const [cells, pdf] of [
+    [['Coffee', '30'], tableIndex([...start, 'Coffee'], ['30', 'Milk|20', 'Appendix'])],
+    [['Coffee', '30'], tableIndex([...start, 'Coffee|30'], ['Coffee|30', 'Milk|20', 'Appendix'])],
+    [['Product', 'Amount'], tableIndex(start, ['Milk|20', 'Appendix'])],
+  ] as const) {
+    const m = tableManifest();
+    m.sections[0].expectations.push(
+      exp(cells.join(' '), { id: 'extra', kind: 'row', cells: [...cells] }),
+    );
+    const report = check(m, pdf);
+    const findings = report.findings.filter((f) => f.kind === 'table-header-page');
+    assert.equal(report.status, 'mismatch');
+    assert.deepEqual(
+      findings.map((f) => [f.page, f.status]),
+      [
+        [1, 'manual'],
+        [2, 'mismatch'],
+      ],
+    );
+    assert.match(findings[1].reason, /missing/);
+    assert.deepEqual(
+      findings[1].evidence.map((e) => e.text),
+      ['Milk', '20'],
+    );
+  }
+});
+
+test('matching flattened header text cannot confirm inconsistent column labels', () => {
+  const m = tableManifest();
+  m.sections[0].expectations[0].text = m.sections[0].headers[0] = 'Unit Price Total';
+  const first = ['Title', 'Required', 'Unit Price|Total', 'Tea|10'];
+  const changed = tableIndex(first, ['Unit|Price Total', 'Milk|20', 'Appendix']);
+  assert.equal(check(m, changed).status, 'manual');
+  assert.match(headers(changed, m)[1].reason, /column/i);
+  const same = tableIndex(first, ['Unit Price|Total', 'Milk|20', 'Appendix']);
+  assert.equal(check(m, same).status, 'found');
+});
+
+test('header coordinates conflicting with extraction order require review, only inside the table', () => {
+  const pdf = tableIndex([
+    'Title',
+    'Required',
+    'Amount',
+    'Tea|10',
+    'Product',
+    'Milk|20',
+    'Appendix',
+  ]);
+  pdf.tokens[2].box.x = 130;
+  pdf.tokens[5].box.y = pdf.tokens[2].box.y;
+  const m = tableManifest();
+  assert.equal(check(m, pdf).status, 'manual');
+  assert.match(headers(pdf, m)[0].reason, /order/);
+  delete m.repeatedTableHeaders;
+  assert.equal(check(m, pdf).status, 'mismatch');
+  const outside = tableIndex(start, ['Amount', 'Milk|20', 'Appendix', 'Product']);
+  const amount = outside.tokens.find((t) => t.page === 2 && t.text === 'Amount');
+  const product = outside.tokens.at(-1);
+  assert(amount && product);
+  amount.box.x = 130;
+  product.box.y = amount.box.y;
+  assert.equal(headers(outside)[1].status, 'mismatch');
+});

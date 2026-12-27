@@ -59,6 +59,51 @@ The count comes from PDF.js `numPages` as soon as the PDF opens. Pages with miss
 
 Use the same [`check` command](usage.md#check-a-finished-pdf-from-the-command-line) with the edited manifest. Pagination checks use the existing status priority and exit codes.
 
+## Repeated table headers
+
+For CLI `check`, add `repeatedTableHeaders` to a saved manifest. This example selects the **Prices** table and its **Product** and **Amount** header. Keep all the original row expectations in your own manifest.
+
+```json
+{
+  "schema": "printwitness/1",
+  "createdAt": "2026-12-26T10:00:00Z",
+  "source": { "name": "prices.html", "sha256": "<source hash>", "readiness": "dom" },
+  "exclusions": [],
+  "sections": [
+    {
+      "id": "s1",
+      "selector": "#prices",
+      "title": "Prices",
+      "anchor": "Prices",
+      "before": null,
+      "after": null,
+      "startContext": null,
+      "endContext": null,
+      "anchorInside": true,
+      "headers": ["Product Amount"],
+      "expectations": [
+        { "id": "s1-e1", "kind": "text", "text": "Prices" },
+        { "id": "s1-e2", "kind": "text", "text": "All prices in USD." },
+        { "id": "s1-e3", "kind": "text", "role": "table-header", "text": "Product Amount" },
+        { "id": "s1-e4", "kind": "row", "cells": ["Tea", "10"], "text": "Tea 10" },
+        { "id": "s1-e5", "kind": "row", "cells": ["Milk", "20"], "text": "Milk 20" }
+      ]
+    }
+  ],
+  "repeatedTableHeaders": [{ "sectionId": "s1", "headerId": "s1-e3" }]
+}
+```
+
+The optional list must be nonempty. Each section can appear once and must contain row expectations. Its single active `role: "table-header"` expectation must match the sole entry in `headers` after normalization. Each reference counts once toward the manifest limit. Omit the list to keep the default once-per-table check. Desktop checks mark repetition as `unverifiable`.
+
+Use this option only for a section containing one table with one `thead` row. The saved format groups rows by section and stores the header as ordered text. It cannot identify a second headerless table or recover the original cell delimiters. Select separate sections at capture time if necessary.
+
+The CLI uses the established section boundaries and confirmed, non-excluded data rows. On each physical page with those rows, the expected labels must form a standalone line above the topmost row. The section title and introductory text may precede the header. Labels must appear in source order with distinct column gaps consistent with the body column count.
+
+- Missing labels on a fully indexed data page or a header appearing only below the first row produce a `mismatch`.
+- Ambiguous boundaries, split or competing row matches, unclear header geometry, or a separate record identical to the header require `manual` review. Header copies cannot replace missing records. The CLI also flags inconsistent column divisions across pages and conflicts between extraction order and text coordinates for review.
+- No confirmed rows or incomplete text coverage require review. A confirmed mismatch on a fully analyzed page retains priority. A split or ambiguous row cannot hide a missing header on a page with another independently confirmed row. The ordinary row and header checks remain independent.
+
 ## Bookmark expectations
 
 Add a top-level `bookmarks` list to a saved manifest for CLI `check`. The example checks two independent properties of **Results**. The heading must appear on physical page 2, and the bookmark under **Report** must open that page. If a generator drops the outline, the heading can still pass while the bookmark fails.
@@ -152,6 +197,8 @@ The destination must lie within 4 viewport points of the first extracted line's 
 Internal link findings include the label, expected heading, reason and any observed destination in `actualDestination`. The page is one-based and `y` is measured down from the top of the destination page's viewport. The report can retain the raw destination name and fit type even when the location is unresolved. The interface and offline HTML display the observed page and position when available.
 
 The report's `pdf.pageCount` is present when the PDF opens. `pdf.pages` describes the pages that were indexed. A `page-count` finding has `expectedPageCount` and `actualPageCount`, which is `null` when the count is unknown. A `heading-page` finding has the heading text in `expected`, a one-based `expectedPage` and a sorted `actualPages` list of distinct pages detected in the text layer. The list can include candidate pages on a manual result, or be empty when no match could be located. Both findings show the status and reason in JSON and the standalone HTML.
+
+Each `table-header-page` finding identifies the table by `sectionId` and `section`, the header by `headerId` and `expected`, and the one-based physical `page`. A table-wide finding has `page: null` when the issue cannot be assigned to one page. Both reports include the status and reason. When available, evidence highlights the first data row and the header candidate.
 
 A `bookmark-page` finding retains the original `path` array, the display path in `expected`, the one-based `expectedPage` and the sorted, distinct destination pages in `actualPages`. Titles containing `→` or double quotes appear as quoted JSON strings so a literal arrow stays distinguishable from a level boundary. An empty list means no page was established. Duplicate paths can have just one distinct destination and still require review. Both reports include the path, expected and detected pages, status and reason.
 

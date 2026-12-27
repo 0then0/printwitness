@@ -176,7 +176,13 @@ export async function startServer(options: ServerOptions = {}) {
           }
           if (pdf.length > maxPdfBytes) throw new Error('PDF exceeds 25 MiB.');
           const { index, images } = await analyzePdf(pdf);
-          const report = compare(manifest, index, { name, sha256: sha256(pdf) });
+          const report = compare(
+            manifest,
+            index,
+            { name, sha256: sha256(pdf) },
+            undefined,
+            'desktop',
+          );
           const id = randomUUID();
           while (results.size >= 3) {
             const oldest = results.keys().next().value;

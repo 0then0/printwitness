@@ -1,5 +1,6 @@
 import { normalize } from './normalize.ts';
-import { bookmarkFindings, paginationFindings } from './pagination.ts';
+import { bookmarkFindings, findingIds, paginationFindings } from './pagination.ts';
+import { reorderedHeaders, tableHeaderFindings } from './table-headers.ts';
 import type {
   Box,
   Evidence,
@@ -73,6 +74,7 @@ export function compare(
   pdf: PdfIndex,
   identity: { name: string; sha256: string },
   visual?: VisualComparison,
+  mode: 'cli' | 'desktop' = 'cli',
 ): Report {
   let text = '';
   const spans: Span[] = [];
@@ -352,6 +354,8 @@ export function compare(
       return undefined;
     return end;
   };
+  const headerIdFor = new Map(manifest.repeatedTableHeaders?.map((e) => [e.sectionId, e.headerId]));
+  const uniqueId = headerIdFor.size ? findingIds(manifest) : undefined;
   for (const section of manifest.sections) {
     const anchors = findAnchor(section.anchor);
     const before = section.before ? findAnchor(section.before) : [];
@@ -385,6 +389,20 @@ export function compare(
       if (established) low = Math.max(low, starts[0].end);
       else if (!anchors.length || !section.anchorInside) certain = false;
     }
+    const sharedAnchor =
+      manifest.sections.filter((s) => normalize(s.anchor) === normalize(section.anchor)).length > 1;
+    const headerId = headerIdFor.get(section.id);
+    const tableCertain = certain && !sharedAnchor && anchors.length === 1;
+    const reordered =
+      headerId && mode === 'cli' && tableCertain && !pdf.error
+        ? reorderedHeaders(
+            spans
+              .filter((s) => s.start >= Math.max(low, anchors[0].end) && s.end <= high)
+              .map((s) => pdf.tokens[s.token]),
+            normalize(section.headers[0]),
+          )
+        : new Map<number, Evidence[]>();
+    const firstFinding = findings.length;
     const used: Match[] = [];
     const usedLinkLabels: Match[] = [];
     for (const expected of section.expectations) {
@@ -410,10 +428,7 @@ export function compare(
         f.reason = pdf.error ?? 'No usable text layer. OCR is outside v0.1.';
         continue;
       }
-      if (
-        manifest.sections.filter((s) => normalize(s.anchor) === normalize(section.anchor)).length >
-        1
-      ) {
+      if (sharedAnchor) {
         f.status = 'manual';
         f.reason =
           'Multiple selected sections share the same anchor. One PDF occurrence cannot establish which section survived.';
@@ -437,6 +452,13 @@ export function compare(
       const consumed = expected.kind === 'link' ? usedLinkLabels : used;
       const m = candidates.find((m) => !consumed.some((u) => m.start < u.end && m.end > u.start));
       if (!m) {
+        if (!candidates.length && expected.id === headerId && reordered.size) {
+          f.status = 'manual';
+          f.reason =
+            'Cell values exist in this section, but do not form a complete ordered row. Reading order or row association requires manual inspection.';
+          f.evidence = [...reordered.values()].flat();
+          continue;
+        }
         if (expected.internalTarget?.issue) {
           f.status = 'manual';
           f.reason = targetIssues[expected.internalTarget.issue];
@@ -576,6 +598,39 @@ export function compare(
         expected.kind === 'link'
           ? 'Label and URL annotation found in this section. Visibility still requires visual inspection.'
           : 'Independent occurrence found in this section’s text layer. This does not prove visibility.';
+    }
+    if (headerId && uniqueId) {
+      const inSection = (m: Match) => m.start >= low && m.end <= high;
+      const rows = findings.slice(firstFinding).filter((f) => f.kind === 'row' && !f.excluded);
+      findings.push(
+        ...tableHeaderFindings(section, headerId, {
+          pdf,
+          rows,
+          uniqueId,
+          desktop: mode === 'desktop',
+          certain: tableCertain,
+          reordered,
+          locateHeader: () =>
+            find(section.headers[0])
+              .filter((m) => inSection(m) && m.start >= anchors[0].end)
+              .map((m) => ({
+                items: evidence(m),
+                standalone:
+                  wholeItems(m) &&
+                  text[m.start - 1] === '\n' &&
+                  (m.end === text.length || text[m.end] === '\n'),
+              })),
+          competingPages: (label, count) => {
+            const matches = find(label).filter(inSection);
+            if (matches.length <= count) return [];
+            return [...pageRanges]
+              .filter(([, range]) =>
+                matches.some((m) => m.start < range.end && range.start < m.end),
+              )
+              .map(([page]) => page);
+          },
+        }),
+      );
     }
   }
   for (const { f, target, localized } of pendingLinks) checkInternalLink(f, target, localized);

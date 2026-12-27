@@ -12,7 +12,7 @@ Enter one CSS selector per line. Every matched element becomes a section. Select
 
 A selected element needs an `h1`–`h6` heading inside it or preceding it. Prefer a containing section with its own unique heading. A table can be selected directly when it is the only table under that heading. If several tables share a heading, select their containing section or give each table a separate heading.
 
-Text blocks become individual expectations. Table rows retain their ordered cell values. Table headers are required once; repeated printed header copies cannot replenish missing body records. Links retain both their labels and destinations.
+Text blocks become individual expectations. Table rows retain their ordered cell values. By default a table header is required once. Repeated copies cannot replace missing body records. Links retain both their labels and destinations.
 
 ## Wait for dynamic content
 
@@ -83,6 +83,10 @@ Run the entry point by its path. Relative `--manifest`, `--pdf` and `--output` v
 
 To verify fixed pagination, add `pagination.pageCount`, `pagination.headings`, or both to `expected.json` before running `check`. For a manifest that only checks pagination, use `"sections": []`. See the [field definitions and example](matching.md#pagination-expectations).
 
+For a continuing price list or report, add `"repeatedTableHeaders": [{ "sectionId": "s1", "headerId": "s1-e3" }]` at the top level. Use the IDs of your selected section and its `table-header` expectation. Choose a section containing one table with one header row. The [manifest example](matching.md#repeated-table-headers) shows how the IDs relate.
+
+If all 50 rows survive but the column names disappear on the second page, `check` exits with `1`. Look for a `table-header-page` mismatch with `page: 2` in JSON. In the standalone HTML report, select **PDF page 2** in that finding to inspect the first row.
+
 To detect missing or redirected PDF bookmarks, add [`bookmarks`](matching.md#bookmark-expectations) with the full title path and physical page of each destination. Combine it with `pagination.headings` to verify the text and navigation independently.
 
 To verify a selected region, add `visual` with the physical page, region coordinates and a local PNG path relative to the manifest. Prepare the PNG with [`create-reference`](#create-a-visual-reference-from-a-verified-pdf).
@@ -128,7 +132,7 @@ The visual finding is **unverifiable** if the selected page or region cannot be 
 
 Success confirms the configured expectations. A visual match covers the selected region under fixed renderer settings. Other areas and print quality require visual inspection. See the [matching reference](matching.md).
 
-The PDF limit is 25 MiB. Page extraction and previews cover up to 100 pages. The page count can still be checked as long as PDF.js opens the document. A manifest may be up to 40 MiB and have up to 100 sections and 10,000 expectations, including pagination, bookmarks and the visual region. Size and file type are checked before a file is read into memory.
+The PDF limit is 25 MiB. Page extraction and previews cover up to 100 pages. The page count can still be checked as long as PDF.js opens the document. A manifest may be up to 40 MiB and have up to 100 sections and 10,000 expectations, including pagination, repeated table headers, bookmarks and the visual region. Size and file type are checked before a file is read into memory.
 
 ### Manifest ownership
 

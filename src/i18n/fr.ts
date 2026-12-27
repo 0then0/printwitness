@@ -73,6 +73,7 @@ export const messages: Messages = {
   kindHeadingPage: 'Page du titre',
   bookmarks: 'Signets',
   kindBookmarkPage: 'Page de destination',
+  kindTableHeaderPage: 'En-tête de tableau répété',
   kindVisualRegion: 'Zone du PDF',
   visual: 'Vérification visuelle',
   pagination: 'Pagination',
@@ -185,6 +186,8 @@ export const messages: Messages = {
   reasonBookmarkUnresolved: 'Impossible de déterminer la page de destination du signet.',
   reasonBookmarkFound: 'Le signet pointe vers la page attendue du PDF.',
   reasonBookmarkMismatch: 'Le signet pointe vers une autre page du PDF.',
+  reasonHeaderCliOnly:
+    'Vérifiez les en-têtes de tableau répétés avec la commande check en ligne de commande.',
   reasonVisualCliOnly: 'Vérifiez cette zone du PDF avec la commande check en ligne de commande.',
   reasonPageCountFound: 'Le PDF contient le nombre de pages attendu.',
   reasonPageCountMismatch: 'Le nombre de pages du PDF diffère du nombre attendu.',

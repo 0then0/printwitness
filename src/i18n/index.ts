@@ -1,3 +1,4 @@
+import { headerCliOnlyReason } from '../core/table-headers.ts';
 import type { Finding, PdfDestination, Status } from '../core/types.ts';
 import { visualCliOnlyReason } from '../core/visual.ts';
 import { messages as de } from './de.ts';
@@ -47,6 +48,7 @@ const kindKeys: Record<Finding['kind'], MessageKey> = {
   'page-count': 'kindPageCount',
   'heading-page': 'kindHeadingPage',
   'bookmark-page': 'kindBookmarkPage',
+  'table-header-page': 'kindTableHeaderPage',
   'visual-region': 'kindVisualRegion',
 };
 export const statusLabel = (locale: Locale, status: Status, genericPass = false) =>
@@ -147,6 +149,7 @@ export const diagnosticKeys: Record<string, MessageKey> = {
   'Invalid manifest: bookmarks need nonempty title paths and non-conflicting positive integer page numbers.':
     'errorBookmarks',
   [visualCliOnlyReason]: 'reasonVisualCliOnly',
+  [headerCliOnlyReason]: 'reasonHeaderCliOnly',
   'The PDF has the expected number of pages.': 'reasonPageCountFound',
   'The PDF page count differs from the expectation.': 'reasonPageCountMismatch',
   'The heading has multiple matches in the PDF text layer.': 'reasonHeadingRepeated',
