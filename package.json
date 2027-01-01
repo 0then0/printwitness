@@ -26,17 +26,17 @@
   },
   "dependencies": {
     "pdfjs-dist": "6.5.438",
-    "playwright": "1.65.1",
+    "playwright": "1.66.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.9",
-    "@types/node": "^26.6.11",
-    "@types/react": "^19.3.3",
+    "@biomejs/biome": "2.6.12",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.0.0",
-    "typescript": "7.0.2",
-    "vite": "8.4.0"
+    "typescript": "7.1.2",
+    "vite": "8.4.6"
   },
   "repository": {
     "type": "git",
